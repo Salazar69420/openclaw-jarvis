@@ -1,0 +1,1 @@
+{"every_days": 3, "note": "Statement nudge: at 8 pm when the newest bank statement upload is this many days old, at most once per this many days. off: true stops it."}

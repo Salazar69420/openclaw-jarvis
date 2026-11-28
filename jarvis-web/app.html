@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#050607">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>Jarvis</title>
+<style>
+/* Jarvis app v2 (2026-11-24): voice first, one screen, a feed Jarvis keeps for you. No tab bar. */
+:root{
+  --bg:#050607; --fg:#f4f6f1; --fg2:rgba(244,246,241,.66); --fg3:rgba(244,246,241,.40);
+  --card:rgba(255,255,255,.055); --card2:rgba(255,255,255,.085); --line:rgba(255,255,255,.08);
+  --lime:#c9f07a; --violet:#ad9bff; --warm:#ffdeba; --red:#ff7a85;
+  --r:22px; --ease:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.34,1.56,.64,1);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Inter",system-ui,sans-serif;
+  --safe-t:env(safe-area-inset-top); --safe-b:env(safe-area-inset-bottom);
+  --glow:201,240,122;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.4 var(--font);-webkit-font-smoothing:antialiased;overflow:hidden;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input{font:inherit;color:inherit}
+.app{position:fixed;inset:0;display:flex;flex-direction:column}
+/* aurora that follows Jarvis's state */
+.aurora{position:fixed;left:0;right:0;top:0;height:80vh;pointer-events:none;z-index:0;
+  background:radial-gradient(circle 340px at 50% 30%, rgba(var(--glow),.16), rgba(var(--glow),.05) 55%, transparent 100%), radial-gradient(circle 260px at 12% 6%, rgba(var(--glow),.07), transparent 100%);
+  transition:background 1.2s var(--ease)}
+.greet{text-align:center;margin:4px 0 2px}
+.greet b{display:block;font-size:30px;font-weight:720;letter-spacing:-.03em}
+.greet span{display:block;margin-top:3px;font-size:14px;color:var(--fg2)}
+/* header */
+header{position:relative;z-index:3;display:flex;align-items:center;gap:10px;padding:calc(var(--safe-t) + 10px) 18px 6px}
+.who{flex:1;min-width:0}
+.who b{display:block;font-size:17px;font-weight:650;letter-spacing:-.01em}
+.who span{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--fg3);flex:none;transition:background .4s}
+.dot.on{background:var(--lime);box-shadow:0 0 10px rgba(201,240,122,.8)}
+.icb{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);position:relative;transition:transform .2s var(--spring)}
+.icb:active{transform:scale(.9)}
+.icb svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.icb i{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:var(--lime);border:2px solid var(--bg);display:none}
+.icb i.on{display:block}
+/* scrolling body */
+main{position:relative;z-index:1;flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 16px calc(var(--safe-b) + 110px)}
+.hero{display:flex;flex-direction:column;align-items:center;padding:14px 0 8px}
+.orbwrap{position:relative;width:184px;height:184px;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none}
+.orb{width:132px;height:132px;border-radius:50%;position:relative;
+  background:radial-gradient(circle at 36% 30%, rgba(255,255,255,.85), rgba(255,255,255,0) 18%), radial-gradient(circle at 50% 55%, rgba(var(--glow),.95), rgba(var(--glow),.35) 55%, rgba(var(--glow),.08) 75%);
+  box-shadow:inset 0 0 30px rgba(255,255,255,.12);
+  transition:transform .6s var(--ease)}
+.orbwrap:active .orb{transform:scale(.94);transition-duration:.15s}
+.orbwrap::before{content:"";position:absolute;inset:-30px;border-radius:50%;background:radial-gradient(circle, rgba(var(--glow),.32) 0%, rgba(var(--glow),.10) 45%, transparent 70%);pointer-events:none}
+.ring{position:absolute;inset:16px;border-radius:50%;border:1.5px solid rgba(var(--glow),.55);opacity:0;transition:transform .1s linear,opacity .4s var(--ease)}
+body[data-s="listening"] .ring{opacity:.85}
+body[data-s="open"] .ring:not(.b){opacity:.5}
+body[data-s="listening"] .ring.b{opacity:.3;transform:scale(1.18)}
+body[data-s="open"] .ring{border-color:rgba(var(--glow),.28)}
+body[data-s="thinking"] .orb,body[data-s="transcribing"] .orb{transform:scale(.97)}
+body[data-s="speaking"] .orb{transform:scale(1.05)}
+body[data-s="asleep"] .orb{opacity:.35;filter:saturate(.3)}
+.state{margin-top:6px;font-size:13px;color:var(--fg2);letter-spacing:.01em;min-height:18px}
+.cap{margin-top:10px;min-height:48px;max-width:330px;text-align:center;font-size:19px;line-height:1.3;font-weight:560;letter-spacing:-.015em;
+  max-height:calc(1.3em*3);display:flex;flex-direction:column;overflow:hidden;transition:opacity .3s;cursor:pointer}
+.cap.me{color:var(--fg2);font-weight:450}
+/* quick actions */
+.pills{display:flex;gap:8px;overflow-x:auto;margin:14px -16px 6px;padding:2px 16px;scrollbar-width:none}
+.pills::-webkit-scrollbar{display:none}
+.pill{flex:none;display:flex;align-items:center;gap:7px;height:40px;padding:0 15px;border-radius:20px;background:var(--card);border:1px solid var(--line);font-size:14.5px;font-weight:550;transition:transform .2s var(--spring),background .2s}
+.pill:active{transform:scale(.94);background:var(--card2)}
+.pill svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+.pill.on{background:rgba(201,240,122,.14);border-color:rgba(201,240,122,.35);color:var(--lime)}
+/* feed */
+.feedh{display:flex;align-items:baseline;justify-content:space-between;margin:20px 4px 8px}
+.feedh b{font-size:20px;font-weight:700;letter-spacing:-.02em}
+.feedh span{font-size:13px;color:var(--fg3)}
+.card{position:relative;margin-bottom:10px;padding:16px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);
+  animation:cardin .5s var(--ease) both;touch-action:pan-y;transition:transform .3s var(--ease),opacity .3s}
+@keyframes cardin{from{opacity:0;transform:translateY(12px)}}
+.kick{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3);margin-bottom:7px}
+.kick i{width:6px;height:6px;border-radius:50%;background:var(--lime)}
+.kick.v i{background:var(--violet)} .kick.w i{background:var(--warm)} .kick.r i{background:var(--red)}
+.card h3{margin:0 0 5px;font-size:17px;line-height:1.3;font-weight:650;letter-spacing:-.01em}
+.card p{margin:0;color:var(--fg2);font-size:15px;line-height:1.42;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card p.full{-webkit-line-clamp:unset}
+.card .x{position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--fg3)}
+.card .x svg{width:14px;height:14px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round}
+.acts{display:flex;gap:8px;margin-top:13px}
+.btn{height:38px;padding:0 16px;border-radius:19px;background:var(--card2);font-size:14.5px;font-weight:600;transition:transform .2s var(--spring)}
+.btn:active{transform:scale(.94)}
+.btn.p{background:var(--lime);color:#101405}
+.card img{display:block;width:100%;border-radius:14px;margin-top:10px}
+.rem{display:flex;gap:12px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line)}
+.rem:first-of-type{border-top:0;padding-top:2px}
+.rem b{flex:none;min-width:64px;font-size:14px;color:var(--lime);font-weight:650}
+.rem span{font-size:15px;color:var(--fg)}
+.empty{padding:22px 4px;color:var(--fg3);font-size:14.5px;text-align:center}
+/* dock */
+.dock{position:fixed;z-index:4;left:12px;right:12px;bottom:calc(var(--safe-b) + 12px);display:flex;gap:10px;align-items:center}
+.ask{flex:1;display:flex;align-items:center;height:56px;border-radius:28px;padding:0 8px 0 20px;background:#1b1d1b;border:1px solid var(--line);
+  box-shadow:0 10px 40px rgba(0,0,0,.45)}
+.ask input{flex:1;min-width:0;background:none;border:0;outline:0;font-size:16.5px}
+.ask input::placeholder{color:var(--fg3)}
+.ask .send{width:40px;height:40px;border-radius:50%;display:none;place-items:center;background:var(--lime);color:#101405}
+.ask.typing .send{display:grid}
+.ask .send svg{width:18px;height:18px;stroke:currentColor;stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.mic{width:56px;height:56px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--lime);color:#101405;box-shadow:0 8px 30px rgba(201,240,122,.35);transition:transform .25s var(--spring),background .3s}
+.mic:active{transform:scale(.9)}
+.mic svg{width:24px;height:24px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round}
+body[data-s="listening"] .mic{background:#fff;box-shadow:0 0 0 6px rgba(255,255,255,.14)}
+body[data-s="speaking"] .mic,body[data-s="thinking"] .mic{background:#2a2d28;color:var(--fg)}
+/* sheets (chat, settings) */
+.scrim{position:fixed;inset:0;z-index:8;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .35s var(--ease)}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;z-index:9;left:0;right:0;bottom:0;height:calc(100% - var(--safe-t) - 18px);border-radius:28px 28px 0 0;background:#0c0e0c;border-top:1px solid var(--line);
+  transform:translateY(105%);transition:transform .5s var(--ease);display:flex;flex-direction:column}
+.sheet.on{transform:none}
+.grab{padding:10px 0 4px;display:grid;place-items:center}
+.grab i{width:38px;height:5px;border-radius:3px;background:rgba(255,255,255,.2)}
+.sh{display:flex;align-items:center;justify-content:space-between;padding:4px 18px 10px}
+.sh b{font-size:24px;font-weight:720;letter-spacing:-.02em}
+.sbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 16px calc(var(--safe-b) + 96px)}
+.msg{max-width:84%;margin:6px 0;padding:11px 15px;border-radius:20px;font-size:16px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word;animation:cardin .35s var(--ease) both}
+.msg.me{margin-left:auto;background:#2b3022;border-bottom-right-radius:6px}
+.msg.j{background:var(--card);border:1px solid var(--line);border-bottom-left-radius:6px}
+.msg.j.live{border-color:rgba(201,240,122,.3)}
+.msg .t{display:block;font-size:11.5px;color:var(--fg3);margin-top:5px}
+.msg.alert{background:rgba(255,122,133,.08);border-color:rgba(255,122,133,.3)}
+.day{text-align:center;font-size:12px;color:var(--fg3);margin:16px 0 8px}
+.sheet .dock{position:absolute}
+#dock::before{content:"";position:absolute;z-index:-1;left:-12px;right:-12px;bottom:calc(-12px - var(--safe-b));height:calc(100% + 48px + var(--safe-b));background:linear-gradient(to bottom,rgba(5,6,7,0),var(--bg) 35%);pointer-events:none}
+.set{border-radius:var(--r);background:var(--card);border:1px solid var(--line);margin-bottom:14px;overflow:hidden}
+.srow{display:flex;align-items:center;gap:12px;min-height:56px;padding:0 16px;border-top:1px solid var(--line);font-size:16px;width:100%;text-align:left}
+.srow:first-child{border-top:0}
+.srow span{flex:1}
+.srow small{display:block;font-size:13px;color:var(--fg3)}
+.srow .chev{color:var(--fg3)}
+.sw{width:50px;height:30px;border-radius:15px;background:rgba(255,255,255,.14);position:relative;flex:none;transition:background .25s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .3s var(--spring)}
+.sw.on{background:var(--lime)} .sw.on::after{transform:translateX(20px)}
+.sgt{font-size:13px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3);margin:18px 6px 8px}
+.toast{position:fixed;z-index:20;left:50%;top:calc(var(--safe-t) + 12px);transform:translate(-50%,-140%);max-width:88%;padding:11px 18px;border-radius:20px;
+  background:#262825;box-shadow:0 10px 30px rgba(0,0,0,.45);font-size:14.5px;font-weight:550;transition:transform .45s var(--spring)}
+.toast.on{transform:translate(-50%,0)}
+/* R1-13: toasts rise above the ask bar, never over the status bar or titles */
+.toast{top:auto;bottom:calc(var(--safe-b) + 80px);transform:translate(-50%,12px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:12px;text-align:left;width:max-content;max-width:calc(100vw - 32px);transition:transform .35s var(--ease),opacity .25s var(--ease)}
+.toast.on{transform:translate(-50%,0);opacity:1;pointer-events:auto}
+body.earon .toast{bottom:calc(var(--safe-b) + 150px)}
+.toast .tact{flex:none;min-height:44px;min-width:72px;margin:-8px -12px -8px 0;padding:0 16px;border-radius:22px;background:var(--lime);color:#101405;font-weight:650}
+.toast .tact:active{transform:scale(.94)}
+.cempty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:52vh;padding:0 8px;text-align:center}
+.cempty b{font-size:19px;font-weight:650;letter-spacing:-.01em}
+.cempty span{font-size:14.5px;color:var(--fg2)}
+.cempty .cpills{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
+.cempty .pill{height:44px;border-radius:22px}
+.offline .dot{background:var(--red)}
+/* earphones mode: the whole screen is the conversation */
+.ear{position:fixed;inset:0;z-index:15;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(var(--safe-t) + 20px) 24px calc(var(--safe-b) + 28px);
+  background:radial-gradient(circle 420px at 50% 42%, rgba(var(--glow),.22), rgba(var(--glow),.05) 60%, transparent 100%), #030404;opacity:0;pointer-events:none;transition:opacity .5s var(--ease)}
+body.earon .ear{opacity:1;pointer-events:auto}
+.ear .tag{position:absolute;top:calc(var(--safe-t) + 18px);left:0;right:0;text-align:center;font-size:13px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:var(--fg2)}
+.ear .big{width:230px;height:230px;position:relative;display:grid;place-items:center}
+.ear .big .orb{width:170px;height:170px}
+.ear .big::before{content:"";position:absolute;inset:-40px;border-radius:50%;background:radial-gradient(circle, rgba(var(--glow),.35) 0%, rgba(var(--glow),.1) 45%, transparent 70%)}
+.ear .st{margin-top:22px;font-size:15px;color:var(--fg2);letter-spacing:.01em}
+.ear .said{margin-top:18px;max-width:340px;min-height:96px;text-align:center;font-size:23px;line-height:1.3;font-weight:600;letter-spacing:-.015em;max-height:calc(1.3em*4);display:flex;flex-direction:column;overflow:hidden}
+.ear .said.me{color:var(--fg2);font-weight:450}
+.cap.clip,.ear .said.clip{justify-content:flex-end;-webkit-mask-image:linear-gradient(transparent,#000 30%);mask-image:linear-gradient(transparent,#000 30%)} /* R3-10: newest words on the bottom edge */
+.ear .row{position:absolute;bottom:calc(var(--safe-b) + 30px);left:0;right:0;display:flex;justify-content:center;gap:22px}
+.ear .rb{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.1);border:1px solid var(--line)}
+.ear .rb svg{width:26px;height:26px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.ear .rb.end{background:#ff4d5e;border:0}
+.ear .rb.mute.on{background:#fff;color:#111}
+.ear .shown{position:absolute;left:16px;right:16px;top:calc(var(--safe-t) + 52px);max-height:52%;border-radius:22px;background:rgba(20,22,20,.92);border:1px solid var(--line);overflow:hidden;display:none;flex-direction:column;animation:cardin .45s var(--ease) both;z-index:2}
+.ear .shown.on{display:flex}
+.ear .shown header{display:flex;align-items:center;gap:10px;padding:12px 14px;font-size:15px;font-weight:650}
+.ear .shown header span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ear .shown .body{flex:1;min-height:0;overflow:auto}
+.ear .shown img{display:block;width:100%}
+.ear .shown iframe{display:block;width:100%;height:46vh;border:0;background:#101214}
+.ear .shown pre{margin:0;padding:4px 16px 16px;white-space:pre-wrap;font:16px/1.45 var(--font);color:var(--fg)}
+.ear .shown a.go{display:block;margin:6px 14px 14px;padding:12px;border-radius:14px;background:var(--lime);color:#101405;text-align:center;font-weight:650;text-decoration:none}
+body.earon.showing .ear .big{transform:scale(.62) translateY(150px);transition:transform .5s var(--ease)}
+.ear small{display:block;text-align:center;font-size:12px;color:var(--fg3);margin-top:8px}
+</style>
+<script>/* VISUAL R1-14: one time format everywhere, "5:45 pm" */window.__ampm = s => String(s == null ? '' : s).replace(/(\d)[\s\u202f]*([AaPp])\.?\s?[Mm]\.?(?![A-Za-z])/g, (_, d, a) => d + ' ' + a.toLowerCase() + 'm');</script>
+<style>/* VISUAL R1-14: a time inside an uppercase kicker keeps its own case */ .kick .tm{text-transform:none;letter-spacing:.02em}</style>
+<style>/* VISUAL: short screens (keyboard open, landscape) keep the pills above the ask bar */
+@media (max-height:620px){
+  header{padding-top:calc(var(--safe-t) + 6px);padding-bottom:2px}
+  .hero{padding:2px 0 0}
+  .greet b{font-size:22px}
+  .greet span{font-size:13px;margin-top:1px}
+  .orbwrap{width:112px;height:112px}
+  .orbwrap .orb{width:84px;height:84px}
+  .state{margin-top:2px}
+  .cap{margin-top:4px;min-height:0;font-size:17px;max-height:calc(1.3em*2)}
+  .pills{margin-top:8px}
+  main{padding-bottom:calc(var(--safe-b) + 84px)}
+}
+/* VISUAL: phone on its side: orb left, feed right, clear of the notch */
+@media (orientation:landscape) and (max-height:500px){
+  header{padding-left:calc(env(safe-area-inset-left) + 18px);padding-right:calc(env(safe-area-inset-right) + 18px)}
+  main{display:grid;grid-template-columns:minmax(240px,36%) minmax(0,1fr);column-gap:28px;align-items:start;
+    padding-left:calc(env(safe-area-inset-left) + 16px);padding-right:calc(env(safe-area-inset-right) + 16px)}
+  .hero{grid-column:1;grid-row:1 / span 3;position:sticky;top:0}
+  .pills{grid-column:2;grid-row:1;margin:6px 0 0;padding:2px 0;min-height:44px} /* a scroll row counts as 0 tall in an auto grid row */
+  .feedh{grid-column:2;grid-row:2;margin-top:12px}
+  #feed{grid-column:2;grid-row:3;min-width:0}
+  .dock{left:calc(env(safe-area-inset-left) + 12px);right:calc(env(safe-area-inset-right) + 12px)}
+  .sh,.sbody{padding-left:calc(env(safe-area-inset-left) + 16px);padding-right:calc(env(safe-area-inset-right) + 16px)}
+}
+</style>
+<style>/* VISUAL R2-13: three lead pills in a fixed row of three, the rest scroll below */
+#pills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;overflow:visible;margin:14px 0 0;padding:2px 0}
+#pills::after{display:none}
+#pills .pill{min-width:0;justify-content:center;gap:4px;padding:0 4px;font-size:14px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden}
+#pills .pill svg{flex:none;width:15px;height:15px}
+@media (max-width:380px){ #pills .pill{font-size:13.5px} #pills .pill svg{width:14px;height:14px} }
+#pillsMore{margin-top:8px}
+#pills .pill[data-a="claude"]::after{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--fg3);display:none}
+#pills .pill[data-a="claude"]:is([data-cs="working"],[data-cs="live"])::after{display:block}
+#pills .pill[data-a="claude"][data-cs="unreachable"]::after{display:block;background:var(--red)}
+#pills .pill[data-a="claude"].on::after{display:block;background:var(--lime)}
+@media (max-height:620px){ #pillsMore{margin-top:6px} }
+@media (orientation:landscape) and (max-height:500px){
+  #pills{margin:6px 0 0}
+  #pillsMore{grid-column:2;grid-row:2;margin:8px 0 0;padding:2px 0;min-height:44px}
+  .hero{grid-row:1 / span 4}
+  .feedh{grid-row:3}
+  #feed{grid-row:4}
+}
+</style>
+<style>/* VISUAL R2-13: with the chat open, toasts sit in the empty gap under the last bubble */
+#chat.on ~ .toast{bottom:calc(var(--safe-b) + 14px);max-width:calc(100vw - 40px)}
+body.earon #chat.on ~ .toast{bottom:calc(var(--safe-b) + 150px)}
+#chat .sbody{scroll-padding-bottom:96px}
+</style>
+<style>/* VISUAL R2-14: earphones kicker in sentence case */
+.ear .tag{font-size:13px;line-height:18px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--fg3)}
+</style>
+<style>/* p206 */#percTag{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9500;padding:6px 14px;border-radius:999px;background:rgba(20,22,20,.9);border:1px solid rgba(255,255,255,.12);color:#cfe79a;font:600 13px/1 var(--font,system-ui);letter-spacing:.06em;text-transform:uppercase;opacity:0;transition:opacity .3s}#percTag.on{opacity:1}</style>
+</head>
+<body data-s="idle">
+<div class="aurora" id="aurora"></div>
+<div class="app">
+  <header>
+    <div class="who"><b>Jarvis</b><span><i class="dot" id="dot"></i><span id="now">Connecting…</span></span></div>
+    <button class="icb" id="openChat" aria-label="Conversation"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v10.5H9.5L5 20v-4H4z"/></svg><i id="chatDot"></i></button>
+    <button class="icb" id="openSet" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="greet"><b id="greetT">Hello.</b><span id="greetS"></span></div>
+      <div class="orbwrap" id="orb" aria-label="Talk to Jarvis" role="button"><i class="ring"></i><i class="ring b"></i><div class="orb"></div></div>
+      <div class="state" id="stateT">Tap to talk</div>
+      <div class="cap" id="cap"></div>
+    </section>
+    <div class="pills" id="pills"></div>
+    <div class="pills more" id="pillsMore"></div>
+    <div class="feedh"><b>For you</b><span id="feedN"></span></div>
+    <div id="feed"><div class="empty">Nothing waiting. I'll put things here.</div></div>
+  </main>
+  <div class="dock" id="dock">
+    <form class="ask" id="askF"><input id="ask" placeholder="Message Jarvis" enterkeyhint="send" autocomplete="off"><button class="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></form>
+    <button class="mic" id="mic" aria-label="Talk"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+  </div>
+</div>
+<div class="scrim" id="scrim"></div>
+<section class="sheet" id="chat" aria-label="Conversation">
+  <div class="grab"><i></i></div>
+  <div class="sh"><b>Conversation</b><button class="icb" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sbody" id="msgs"></div>
+</section>
+<section class="sheet" id="set" aria-label="Settings">
+  <div class="grab"><i></i></div>
+  <div class="sh"><b>Settings</b><button class="icb" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="sbody">
+    <div class="sgt">On this phone</div>
+    <div class="set">
+      <button class="srow" data-opt="here"><span>Hear replies on this phone<small>otherwise I speak on the laptop</small></span><i class="sw"></i></button>
+      <button class="srow" data-opt="ear"><span>Earphones mode<small>I keep listening while I talk, so just talk over me</small></span><i class="sw"></i></button>
+    </div>
+    <div class="sgt">Home</div>
+    <div class="set">
+      <button class="srow" data-set="away"><span>Away mode<small>the camera watches and alerts you</small></span><i class="sw"></i></button>
+      <button class="srow" id="sleepRow"><span>Sleep mode<small>I stop listening until you double clap</small></span><i class="sw"></i></button>
+      <button class="srow" id="lapListen"><span>Listen on the laptop now</span><span class="chev">›</span></button>
+    </div>
+    <div class="sgt">More</div>
+    <div class="set">
+      <a class="srow" href="/?ui=classic" style="color:inherit;text-decoration:none"><span>Classic app<small>everything else: voice, sounds, notifications, health</small></span><span class="chev">›</span></a>
+    </div>
+    <div class="empty" id="ver" style="padding-top:8px"></div>
+  </div>
+</section>
+<section class="ear" id="ear" aria-label="Earphones conversation">
+  <div class="tag">Earphones</div>
+  <div class="shown" id="earShown"><header><span id="earShownT"></span><button class="icb" id="earShownX" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header><div class="body" id="earShownB"></div></div>
+  <div class="big" id="earOrb"><i class="ring"></i><i class="ring b"></i><div class="orb"></div></div>
+  <div class="st" id="earSt">Listening</div>
+  <div class="said" id="earSaid">Just talk. Cut in whenever you like.</div>
+  <div class="row"><div><button class="rb mute" id="earMute" aria-label="Pause listening"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16"/></svg></button><small>Pause</small></div>
+    <div><button class="rb end" id="earEnd" aria-label="End earphones mode"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><small>End</small></div></div>
+</section>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} } };
+const O = Object.assign({ voice: 'Charon', here: false, ear: false }, store.get('jw-v4', {}), store.get('jw-app', {}));
+const saveO = () => store.set('jw-app', { here: O.here, ear: O.ear });
+const opts = () => ({ model: 'auto', speak: !O.ear && !!O.here || !O.ear && !O.here, /* p194: earphones never speak on the laptop */ playHere: !!O.here || !!O.ear, voice: O.voice || 'Charon', hearing: 'cloud', ack: true }); // earphones: replies play in his ears
+let ws = null, state = 'offline', S = {}, life = null, rems = [], alerts = [], liveEl = null, rest = null, openMic = false, chatOpen = false, unread = false;
+const hidden = new Set(store.get('jw-app-hidden', []));
+const hide = k => { hidden.add(k); store.set('jw-app-hidden', [...hidden].slice(-80)); renderFeed(); };
+const hap = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (_) {} };
+function toast(t, act) { const el = $('#toast'); el.textContent = t;
+  if (act) { const b = document.createElement('button'); b.className = 'tact'; b.textContent = act.label; b.onclick = e => { e.stopPropagation(); hap(); el.classList.remove('on'); act.run(); }; el.appendChild(b); }
+  el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), act ? 7000 : 2600); }
+let lastCmd = null;
+function errToast(msg) { /* R1-13: an error after his own command offers Retry */
+  const c = lastCmd, ok = c && Date.now() - c.at < 120e3 && !/busy/i.test(msg || '');
+  toast(msg || 'Something went wrong', ok ? { label: 'Retry', run: () => { if (state !== 'idle') { toast('One moment, I’m busy'); return; } if (send(c.o) && c.o.type === 'text') caption(c.o.text, true); } } : null);
+}
+function send(o) { if (o && /^(text|weather|briefing)$/.test(o.type)) lastCmd = { o, at: Date.now() }; if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } toast('Reconnecting…'); return false; }
+const fmtT = t => __ampm(fmtT0(t)), fmtT0 = t => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// ---------- state ----------
+const LABEL = { idle: 'Tap to talk', open: 'Listening · just talk', listening: 'Listening…', transcribing: 'Got it', thinking: 'Thinking…', speaking: 'Speaking · tap to stop', offline: 'Connecting…', asleep: 'Asleep · double clap or tap to wake' };
+const GLOW = { idle: '201,240,122', open: '201,240,122', listening: '201,240,122', transcribing: '173,155,255', thinking: '173,155,255', speaking: '255,222,186', offline: '120,124,132', asleep: '90,100,110' };
+function setState(s) {
+  state = s; const vis = s === 'idle' && rest && rest.silent ? 'asleep' : s === 'idle' && openMic ? 'open' : s;
+  document.body.dataset.s = vis; if (vis !== 'listening') orbLevel(-1); $('#stateT').textContent = recR ? 'Listening… tap to send' : (LABEL[vis] || '');
+  document.documentElement.style.setProperty('--glow', GLOW[vis] || GLOW.idle);
+  document.body.classList.toggle('offline', s === 'offline');
+}
+function capFit(el) { /* R3-10: clip from the top only when the words overflow */ el.classList.remove('clip'); if (!el.firstChild) return; const r = document.createRange(); r.selectNodeContents(el); el.classList.toggle('clip', r.getBoundingClientRect().height > el.clientHeight + 2); }
+function caption(t, me) { if (O.ear && t) { const e = $('#earSaid'); e.textContent = t; capFit(e); e.classList.toggle('me', !!me); } const c = $('#cap'); c.classList.toggle('me', !!me); c.textContent = t || ''; capFit(c); clearTimeout(caption.t); if (t) caption.t = setTimeout(() => { if (state === 'idle') c.textContent = ''; }, 14000); }
+
+// ---------- quick actions that fit the moment ----------
+const IC = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  cloud: '<path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/>',
+  cam: '<rect x="3" y="6" width="13" height="12" rx="3"/><path d="M16 10l5-3v10l-5-3"/>',
+  music: '<path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  shield: '<path d="M12 3l8 3v6c0 4.5-3.3 8.3-8 9-4.7-.7-8-4.5-8-9V6l8-3z"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  news: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  ear: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/>',
+  phone: '<path d="M6.6 3.5h2.6l1.4 4-2 1.4a12 12 0 0 0 6.5 6.5l1.4-2 4 1.4v2.6a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/>',
+};
+const ACT = {
+  briefing: () => { if (send({ type: 'briefing', ...opts() })) toast('Putting your briefing together'); },
+  weather: () => send({ type: 'weather', ...opts() }),
+  camera: () => { location.href = '/?ui=classic&cam=live'; },
+  lofi: () => { if (send({ type: 'screen_open', q: 'lofi hip hop radio beats to relax' })) toast('Lo-fi on the laptop'); },
+  news: () => talk('What is new from my channels today?'),
+  away: () => (!S.away && qolLeaveWin()) ? send({ type: 'leaving' }) : send({ type: 'settings', away: !S.away }), /* Q-A */
+  sleep: () => talk('Go to sleep.'),
+  ear: () => earSet(true),
+};
+function renderPills() {
+  const h = new Date().getHours(), P = [];
+  if (h >= 5 && h < 12) P.push(['briefing', 'Briefing', 'sun'], ['weather', 'Weather', 'cloud'], ['news', "What's new", 'news']);
+  else if (h >= 12 && h < 18) P.push(['news', "What's new", 'news'], ['weather', 'Weather', 'cloud']);
+  else P.push(['lofi', 'Lo-fi', 'music'], ['news', "What's new", 'news'], ['sleep', 'Sleep', 'moon']);
+  P.unshift(['ear', 'Earphones', 'ear'], ['atrioc', 'Latest news', 'play'], ['claude', typeof qolClaudeLabel === 'function' ? qolClaudeLabel() : 'Claude', 'spark']); /* Q2 */ P.push(['camera', 'Camera', 'cam'], ['away', S.away ? 'Away is on' : qolLeaveWin() ? 'Leaving' : 'Away', 'shield']);
+  $('#pills').innerHTML = P.map(([k, t, i]) => `<button class="pill${k === 'away' && S.away ? ' on' : ''}" data-a="${k}"><svg viewBox="0 0 24 24">${IC[i]}</svg>${t}</button>`).join('');
+  $$('.pill').forEach(b => b.onclick = () => { hap(); ACT[b.dataset.a] && ACT[b.dataset.a](); });
+}
+
+// ---------- the feed Jarvis keeps for you ----------
+function card(k, kick, cls, html, actions) {
+  return `<div class="card" data-k="${esc(k)}"><div class="kick ${cls}"><i></i><span>${esc(kick).replace(/(\d{1,2}:\d\d [ap]m)/g, '<span class="tm">$1</span>')}</span></div>${html}${actions ? `<div class="acts">${actions}</div>` : ''}<button class="x" data-hide="${esc(k)}" aria-label="Dismiss"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+}
+function renderFeed() {
+  const out = [];
+  for (const a of alerts.slice(-2).reverse()) if (!hidden.has('a' + a.at)) out.push(card('a' + a.at, 'Camera · ' + fmtT(a.at), 'r', `<h3>${esc(a.text)}</h3>${a.image ? `<img src="${a.image}" alt="">` : ''}`));
+  const news = (life && life.news || []).filter(n => !hidden.has('n' + n.url)).sort((a, b) => (a.offered ? 1 : 0) - (b.offered ? 1 : 0) || b.at - a.at);
+  for (const n of news.slice(0, 3)) out.push(card('n' + n.url, (n.shared ? 'You shared' : 'New from ' + (n.who || 'your channels')) + ' · ' + fmtT(n.at), '', `<h3>${esc(n.title)}</h3><p>${esc(n.gist)}</p>`,
+    `<button class="btn p" data-talk="${esc(n.title)}">Talk about it</button><button class="btn" data-hide="n${esc(n.url)}">Later</button>`));
+  if (rems.length && !hidden.has('rems' + rems.map(r => r.id).join())) out.push(card('rems' + rems.map(r => r.id).join(), 'Reminders', 'w', rems.slice(0, 4).map(r => `<div class="rem"><b>${r.home ? 'At home' : r.at ? fmtT(r.at) : ''}</b><span>${esc(r.text)}</span></div>`).join('')));
+  const th = life && life.thoughts && life.thoughts[0];
+  if (th && !hidden.has('t' + th.at)) out.push(card('t' + th.at, 'On my mind · ' + __ampm(th.when), 'v', `<p class="full">${esc(th.text)}</p>`));
+  if (life && life.doing && life.doing[0] && !hidden.has('d' + life.doing[0].slice(0, 30))) out.push(card('d' + life.doing[0].slice(0, 30), 'Working on', 'v', `<p>${esc(life.doing[0])}</p>`));
+  $('#feed').innerHTML = out.length ? out.join('') : '<div class="empty">Nothing waiting. I\'ll put things here.</div>';
+  $('#feedN').textContent = out.length ? out.length + (out.length === 1 ? ' thing' : ' things') : '';
+  $$('#feed [data-hide]').forEach(b => b.onclick = e => { e.stopPropagation(); hap(); const c = b.closest('.card'); c.style.transform = 'translateX(110%)'; c.style.opacity = '0'; setTimeout(() => hide(b.dataset.hide), 280); });
+  $$('#feed [data-talk]').forEach(b => b.onclick = () => { hap(); talk(`Let's talk about the new video "${b.dataset.talk}". Give me the gist and ask me what I think.`); });
+  swipe();
+}
+function swipe() { // swipe a card sideways to dismiss it
+  $$('#feed .card').forEach(c => { let x0 = null, dx = 0;
+    c.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; dx = 0; c.style.transition = 'none'; }, { passive: true });
+    c.addEventListener('touchmove', e => { if (x0 == null) return; dx = e.touches[0].clientX - x0; if (Math.abs(dx) > 8) c.style.transform = `translateX(${dx}px)`; c.style.opacity = String(1 - Math.min(.8, Math.abs(dx) / 300)); }, { passive: true });
+    c.addEventListener('touchend', () => { c.style.transition = ''; if (Math.abs(dx) > 110) { c.style.transform = `translateX(${dx > 0 ? 110 : -110}%)`; c.style.opacity = '0'; hap(); setTimeout(() => hide(c.dataset.k), 260); } else { c.style.transform = ''; c.style.opacity = ''; } x0 = null; });
+  });
+}
+
+// ---------- conversation ----------
+let lastDay = '';
+const CEMPTY = [['What’s the weather?', 'What is the weather today?'], ['Is Claude done?', 'Is Claude done yet?'], ['Latest news', 'What is the newest video from my news channels about?']];
+function chatEmpty() { /* R1-13: never a blank black sheet */
+  const box = $('#msgs'); if (box.querySelector('.msg')) return;
+  box.innerHTML = '<div class="cempty"><b>Nothing here yet</b><span>Ask me anything, or start with one of these.</span><div class="cpills">' + CEMPTY.map((p, i) => `<button class="pill" data-ce="${i}">${esc(p[0])}</button>`).join('') + '</div></div>';
+  box.querySelectorAll('[data-ce]').forEach(b => b.onclick = () => { hap(); talk(CEMPTY[+b.dataset.ce][1]); });
+}
+function addMsg(text, who, t, meta) { { const ce = $('#msgs .cempty'); if (ce) ce.remove(); }
+  const box = $('#msgs'), d = new Date(t || Date.now()), day = d.toDateString();
+  if (day !== lastDay) { lastDay = day; const s = document.createElement('div'); s.className = 'day'; s.textContent = day === new Date().toDateString() ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }); box.appendChild(s); }
+  const m = document.createElement('div'); m.className = 'msg ' + (who === 'me' ? 'me' : who === 'alert' ? 'j alert' : 'j');
+  m.appendChild(document.createTextNode(text || '')); const tt = document.createElement('span'); tt.className = 't'; tt.textContent = fmtT(d) + (meta && /^(camera|thought|recap|claude|said from|advice|watch digest|video)/i.test(meta) ? ' · ' + meta.split(' · ')[0] : ''); m.appendChild(tt);
+  box.appendChild(m); if (chatOpen) box.scrollTop = box.scrollHeight; else if (who !== 'me') { unread = true; $('#chatDot').classList.add('on'); }
+  return m;
+}
+function liveReply(t) { if (!liveEl) { liveEl = addMsg('', 'j'); liveEl.classList.add('live'); } liveEl.firstChild.nodeValue = t; caption(t); if (chatOpen) $('#msgs').scrollTop = 1e9; }
+function finishReply(t, meta) { if (liveEl) { liveEl.firstChild.nodeValue = t; liveEl.classList.remove('live'); liveEl = null; } else addMsg(t, 'j', Date.now(), meta); caption(t); }
+function talk(text) { if (!text) return; if (state !== 'idle' && state !== 'offline') { toast('One moment, I\'m busy'); return; } if (send({ type: 'text', text, ...opts() })) { caption(text, true); } }
+function openSheet(id) { $('#' + id).classList.add('on'); $('#scrim').classList.add('on'); if (id === 'chat') { chatOpen = true; unread = false; $('#chatDot').classList.remove('on'); const b = $('#msgs'); b.scrollTop = b.scrollHeight; } }
+function closeSheets() { $$('.sheet').forEach(s => s.classList.remove('on')); $('#scrim').classList.remove('on'); chatOpen = false; }
+$('#openChat').onclick = () => { hap(); openSheet('chat'); };
+$('#cap').addEventListener('click', () => { if (!$('#cap').textContent) return; hap(); openSheet('chat'); }); /* R3-10 */
+$('#openSet').onclick = () => { hap(); drawSet(); openSheet('set'); };
+$('#scrim').onclick = closeSheets; $$('[data-close]').forEach(b => b.onclick = closeSheets);
+$$('.sheet .grab').forEach(g => { let y0 = null; g.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; }, { passive: true }); g.addEventListener('touchend', e => { if (y0 != null && e.changedTouches[0].clientY - y0 > 60) closeSheets(); y0 = null; }); });
+$('#ask').addEventListener('input', () => $('#askF').classList.toggle('typing', !!$('#ask').value.trim()));
+$('#askF').onsubmit = e => { e.preventDefault(); const t = $('#ask').value.trim(); if (!t) return; talk(t); $('#ask').value = ''; $('#askF').classList.remove('typing'); $('#ask').blur(); };
+
+// ---------- settings ----------
+function drawSet() {
+  $$('[data-opt]').forEach(r => r.querySelector('.sw').classList.toggle('on', !!O[r.dataset.opt]));
+  $('[data-set="away"] .sw').classList.toggle('on', !!S.away);
+  $('#sleepRow .sw').classList.toggle('on', !!(rest && rest.silent));
+}
+$$('[data-opt]').forEach(r => r.onclick = () => { hap(); O[r.dataset.opt] = !O[r.dataset.opt]; saveO(); drawSet(); if (r.dataset.opt === 'ear') { earSet(O.ear); return; } if (false) toast(O.ear ? 'Earphones mode on: talk over me any time' : 'Earphones mode off'); });
+$('[data-set="away"]').onclick = () => { hap(); send({ type: 'settings', away: !S.away }); };
+$('#sleepRow').onclick = () => { hap(); if (rest && rest.silent) { wakeAsk(); } else talk('Go to sleep.'); };
+$('#lapListen').onclick = () => { hap(); if (send({ type: 'laptop_listen' })) { toast('The laptop is listening, talk now'); closeSheets(); } };
+
+// ---------- voice: tap to talk, hold to push-to-talk; earphones mode keeps listening ----------
+const WORKLET = `class Cap extends AudioWorkletProcessor { constructor(){ super(); this.buf=[]; this.n=0; }
+  process(inp){ const ch = inp[0] && inp[0][0]; if (ch) { this.buf.push(new Float32Array(ch)); this.n += ch.length;
+    if (this.n >= 1024) { const o = new Float32Array(this.n); let p = 0; for (const b of this.buf) { o.set(b, p); p += b.length; } this.buf = []; this.n = 0; this.port.postMessage(o, [o.buffer]); } }
+    return true; } } registerProcessor('cap', Cap);`;
+let audioCtx = null, workletReady = false, recR = null, downAt = 0, holdT = null, earR = null;
+async function micNode(band) {
+  const stream = await micStreamGet(); /* p188: one stream, so iOS asks once */
+  if (!audioCtx || audioCtx.state === 'closed') { audioCtx = new AudioContext(); workletReady = false; }
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  if (!workletReady) { const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })); await audioCtx.audioWorklet.addModule(url); URL.revokeObjectURL(url); workletReady = true; }
+  const src = audioCtx.createMediaStreamSource(stream), node = new AudioWorkletNode(audioCtx, 'cap'), mute = audioCtx.createGain(); mute.gain.value = 0;
+  if (band) { const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 200; const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3500; src.connect(hp); hp.connect(lp); lp.connect(node); } // voice band only: wind rumble and hiss do not count
+  else src.connect(node);
+  node.connect(mute); mute.connect(audioCtx.destination);
+  return { stream, src, node, mute };
+}
+let micStream = null, micRelT = 0;
+async function micStreamGet() { clearTimeout(micRelT); if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return micStream;
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); return micStream; }
+function micRelease(now) { clearTimeout(micRelT); const go = () => { if (recR || earR) return; if (micStream) { try { micStream.getTracks().forEach(t => t.stop()); } catch (_) {} micStream = null; } };
+  if (now) go(); else if (!O.ear) micRelT = setTimeout(go, 60000); }
+function teardown(r) { try { r.node.port.onmessage = null; r.src.disconnect(); r.node.disconnect(); r.mute.disconnect(); } catch (_) {} if (r.stream !== micStream) { try { r.stream.getTracks().forEach(t => t.stop()); } catch (_) {} } micRelease(false); } /* p188 */
+let lvlAt = 0;
+function orbLevel(rms) { /* R1-05: ring follows his voice; rms < 0 resets */
+  const rs = orbLevel.r || (orbLevel.r = $$('.ring:not(.b)'));
+  const v = rms < 0 ? '' : 'scale(' + (1 + Math.min(1, Math.max(0, (rms - 0.008) * 14)) * 0.25).toFixed(3) + ')';
+  rs.forEach(e => { if (e.style.transform !== v) e.style.transform = v; });
+}
+async function startRec(fromEar, pre, m0) {
+  if (recR) { if (m0) teardown(m0); return; } if (!navigator.mediaDevices) { toast('The microphone needs the https address'); return; }
+  let m = m0; if (!m) { try { m = await micNode(); } catch (e) { toast('Microphone blocked'); downAt = 0; return; } }
+  const rate = audioCtx.sampleRate, ratio = rate / 16000;
+  const r = { ...m, started: performance.now(), lastVoice: 0, voiced: 0, speech: !!fromEar, floor: 0.006, prev: 0, total: 0, outIdx: 0 };
+  recR = r; send({ type: 'start', voice: O.voice }); setState('listening'); hap();
+  if (fromEar) r.lastVoice = performance.now(); // p184: he is mid-sentence, do not end on the first frame
+  if (pre && pre.length && ws && ws.readyState === 1) { let n = 0; pre.forEach(a => n += a.length); const all = new Float32Array(n); let o = 0; pre.forEach(a => { all.set(a, o); o += a.length; });
+    const outN = Math.floor((n - 1) / ratio), out = new Int16Array(outN); for (let i = 0; i < outN; i++) { const pos = i * ratio, i0 = Math.floor(pos), fr = pos - i0; out[i] = Math.max(-32768, Math.min(32767, Math.round((all[i0] * (1 - fr) + all[i0 + 1] * fr) * 32767))); }
+    ws.send(out.buffer); } // p184: what he already said before the cut-in
+  r.node.port.onmessage = ev => {
+    if (recR !== r) return;
+    const f = ev.data; let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
+    const rms = Math.sqrt(sum / f.length), now = performance.now(); if (now - lvlAt > 50 && !document.hidden) { lvlAt = now; orbLevel(rms); }
+    if (!r.speech) r.floor = r.floor * 0.94 + Math.min(rms, 0.04) * 0.06;
+    if (rms > Math.max(0.011, r.floor * 2.6)) { r.lastVoice = now; r.voiced += f.length / rate * 1000; if (r.voiced > 140) r.speech = true; }
+    const wp = new Float32Array(f.length + 1); wp[0] = r.prev; wp.set(f, 1); r.prev = f[f.length - 1];
+    const base = r.total - 1, out = [];
+    for (;;) { const pos = r.outIdx * ratio - base; if (pos >= wp.length - 1) break; const i0 = Math.floor(pos), fr = pos - i0; out.push(Math.max(-32768, Math.min(32767, Math.round((wp[i0] * (1 - fr) + wp[i0 + 1] * fr) * 32767)))); r.outIdx++; }
+    r.total += f.length;
+    if (out.length && ws && ws.readyState === 1) ws.send(new Int16Array(out).buffer);
+    const held = downAt && now - downAt > 380;
+    if (!held && r.speech && now - r.lastVoice > (O.ear ? 1500 : 900)) finishRec(); /* p193: earphones mode waits 1.5 s, he pauses mid sentence */
+    else if (!held && !r.speech && now - r.started > 8000) { cancelRec(); if (O.ear) { earcon.miss(r.voiced); earLoop(); } else toast('I didn’t hear anything'); }
+    else if (now - r.started > 58000) finishRec();
+  };
+}
+function finishRec() { const r = recR; if (!r) return; recR = null; teardown(r); setState('transcribing'); send({ type: 'end', ...opts() }); earcon.sent(); }
+function cancelRec() { const r = recR; if (!r) return; recR = null; teardown(r); send({ type: 'cancel_rec' }); setState('idle'); }
+function stopJarvis() { send({ type: 'stop' }); stopAudio(); }
+// ---------- earphones mode (full screen, hands free) ----------
+let earPaused = false;
+/* R3-06 (SOUND): two quiet earcons, earphones mode on this phone only. heard = his turn reached me (listen_end), miss = it got lost (nothing_heard). Shared audioCtx, decoded once, GainNode level (iOS ignores HTMLAudio volume). Never while the mic records, never over my voice. */
+const earcon = { buf: {}, at: 0, endAt: 0, missAt: 0, src: null, load: null, GAIN: 0.35, NIGHT_MISS: 0.14 };
+earcon.night = () => { const h = new Date().getHours(); return h >= 2 && h < 9; };
+earcon.prep = () => { try {
+  if (!audioCtx || audioCtx.state === 'closed') { audioCtx = new AudioContext(); workletReady = false; }
+  if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  if (earcon.load) return; const ctx = audioCtx;
+  earcon.load = Promise.all(['listen_end', 'listen_end_night', 'nothing_heard'].map(n => earcon.buf[n] ? null : fetch('/sfx/' + n + '.wav', { credentials: 'same-origin' })
+    .then(r => r.ok ? r.arrayBuffer() : null).then(b => b && new Promise((ok, no) => { const q = ctx.decodeAudioData(b, ok, no); if (q && q.catch) q.catch(() => {}); }))
+    .then(d => { if (d) earcon.buf[n] = d; }).catch(() => {}))).then(() => { if (Object.keys(earcon.buf).length < 3) earcon.load = null; });
+} catch (_) {} };
+earcon.play = (name, gain) => { try {
+  const b = earcon.buf[name], now = Date.now();
+  if (!O.ear || !b || !audioCtx || audioCtx.state !== 'running' || recR || playing || state === 'speaking' || now - earcon.at < 600) return false;
+  const s = audioCtx.createBufferSource(), g = audioCtx.createGain(); g.gain.value = gain; s.buffer = b; s.connect(g); g.connect(audioCtx.destination);
+  s.onended = () => { try { s.disconnect(); g.disconnect(); } catch (_) {} if (earcon.src === s) earcon.src = null; };
+  s.start(); earcon.src = s; earcon.at = now; return true;
+} catch (_) { return false; } };
+earcon.stop = () => { const s = earcon.src; earcon.src = null; try { s && s.stop(); } catch (_) {} };
+earcon.mine = () => earcon.endAt && Date.now() - earcon.endAt < 20000;
+earcon.sent = () => { earcon.endAt = O.ear ? Date.now() : 0; };
+earcon.heard = () => { return; /* p199: no 'heard you' chime in earphones mode, it beeped every sentence */ if (!O.ear || !earcon.mine()) return; earcon.endAt = 0; earcon.play(earcon.night() ? 'listen_end_night' : 'listen_end', earcon.GAIN); };
+earcon.lost = () => earcon.play('nothing_heard', earcon.night() ? earcon.NIGHT_MISS : earcon.GAIN);
+earcon.info = m => { if (!O.ear || !m || m.quiet || !earcon.mine() || !/didn.t catch|not the rest/i.test(String(m.message || ''))) return; earcon.endAt = 0; earcon.lost(); };
+earcon.miss = voiced => { if (!O.ear || !(voiced >= 60) || Date.now() - earcon.missAt < 20000) return; if (earcon.lost()) earcon.missAt = Date.now(); };
+function earSet(on) { if (on) unlockAudio(); /* p186 */ /* p199: p194's audioSession play-and-record removed, it silenced replies on his iPhone */
+  O.ear = !!on; saveO(); drawSet(); document.body.classList.toggle('earon', O.ear); if (ws && ws.readyState === 1) send({ type: 'ear_phone', on: O.ear }); // p184: laptop open mic stands down earPaused = false; $('#earMute').classList.remove('on');
+  if (O.ear) { earcon.prep(); closeSheets(); $('#earSaid').classList.remove('me'); $('#earSaid').textContent = 'Just talk. Cut in whenever you like.'; earUi(); earLoop(); try { navigator.wakeLock && navigator.wakeLock.request('screen').then(l => { earSet.lock = l; }).catch(() => {}); } catch (_) {} }
+  else { earStop(); if (recR) cancelRec(); stopAudio(); setTimeout(() => micRelease(true), 0); /* p188 */ try { earSet.lock && earSet.lock.release(); } catch (_) {} }
+}
+function earUi() {
+  if (!O.ear) return; const st = recR ? 'Listening' : earPaused ? 'Paused · tap the mic to listen' : state === 'thinking' || state === 'transcribing' ? 'Thinking · cut in any time' : state === 'speaking' || playing ? 'Talking · just talk over me' : 'Listening';
+  $('#earSt').textContent = st;
+}
+function earLoop() { // after every answer, listen again by itself
+  if (!O.ear || earPaused) return; clearTimeout(earLoop.t);
+  earLoop.t = setTimeout(() => { if (O.ear && !earPaused && !recR && !playing && state === 'idle') startRec(); earUi(); }, 700);
+}
+function earShow(it) { // what he put on the screen, shown in his own way on the phone
+  const box = $('#earShown'), b = $('#earShownB');
+  if (!it || !it.kind) { box.classList.remove('on'); document.body.classList.remove('showing'); return; }
+  const url = String(it.url || ''), own = /\/files\/[0-9a-f]+\//.test(url), title = it.title || (it.kind === 'youtube' ? 'YouTube' : it.kind);
+  let html = '';
+  if (it.kind === 'image') html = `<img src="${esc(url)}" alt="">`;
+  else if (it.kind === 'note' || it.kind === 'text') html = `<pre>${esc(it.text || it.body || '')}</pre>`;
+  else if (it.kind === 'youtube' && it.id) html = `<img src="https://i.ytimg.com/vi/${esc(it.id)}/hqdefault.jpg" alt=""><a class="go" href="https://www.youtube.com/watch?v=${esc(it.id)}" target="_blank" rel="noopener">Open in YouTube</a>`;
+  else if (it.kind === 'web' && own) html = `<iframe src="${esc(url)}" sandbox="allow-scripts allow-popups" referrerpolicy="no-referrer"></iframe>`;
+  else if (url) html = `<a class="go" href="${esc(url)}" target="_blank" rel="noopener">Open ${esc(title)}</a>`;
+  else { box.classList.remove('on'); document.body.classList.remove('showing'); return; }
+  $('#earShownT').textContent = title; b.innerHTML = html; box.classList.add('on'); document.body.classList.add('showing');
+}
+$('#earShownX').onclick = () => { hap(); $('#earShown').classList.remove('on'); document.body.classList.remove('showing'); };
+$('#earEnd').onclick = () => { hap(); earSet(false); toast('Earphones mode off'); };
+$('#earMute').onclick = () => { hap(); earPaused = !earPaused; $('#earMute').classList.toggle('on', earPaused); if (earPaused) { if (recR) cancelRec(); earStop(); } else earLoop(); earUi(); };
+$('#earOrb').onclick = () => { hap(); if (state === 'speaking' || state === 'thinking' || playing) { stopJarvis(); setTimeout(() => startRec(true), 150); } else if (!recR) { earPaused = false; $('#earMute').classList.remove('on'); startRec(); } else finishRec(); earUi(); };
+function wakeAsk() { /* R2-02: waking from sleep mode is a choice, never a stray tap */
+  let w = $('#wakeAsk');
+  if (!w) {
+    const css = document.createElement('style');
+    css.textContent = '#wakeAsk{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-end;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .25s var(--ease)}#wakeAsk.on{opacity:1;pointer-events:auto}'
+      + '#wakeAsk .wk{flex:1;margin:0 12px calc(var(--safe-b) + 12px);padding:22px 18px 16px;border-radius:28px;background:#141614;border:1px solid var(--line);transform:translateY(24px);transition:transform .35s var(--ease)}#wakeAsk.on .wk{transform:none}'
+      + '#wakeAsk b{display:block;font-size:20px;line-height:26px;font-weight:700}#wakeAsk p{margin:4px 0 16px;font-size:14px;line-height:20px;color:var(--fg3)}'
+      + '#wakeAsk button{display:block;width:100%;min-height:52px;border-radius:26px;font-size:16px;font-weight:600}#wakeAsk .wy{background:var(--lime);color:#101405;margin-bottom:8px}#wakeAsk .wn{background:var(--card);border:1px solid var(--line)}';
+    document.head.appendChild(css);
+    w = document.createElement('div'); w.id = 'wakeAsk'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', 'Wake Jarvis');
+    w.innerHTML = '<div class="wk"><b>Wake Jarvis?</b><p>I\'m in sleep mode. A double clap wakes me too.</p><button class="wy">Wake</button><button class="wn">Stay asleep</button></div>';
+    document.body.appendChild(w);
+    const close = () => w.classList.remove('on');
+    w.onclick = e => { if (e.target === w) close(); };
+    w.querySelector('.wn').onclick = () => { hap(); close(); };
+    w.querySelector('.wy').onclick = () => { hap(); close(); if (rest && rest.silent) { send({ type: 'rest_wake', confirm: true, from: 'app' }); toast('Waking up'); } };
+  }
+  w.classList.add('on');
+}
+function press() {
+  if (rest && rest.silent) { wakeAsk(); return; }
+  if (recR) { finishRec(); return; }
+  if (state === 'speaking' || state === 'thinking' || state === 'transcribing') { stopJarvis(); hap(); return; }
+  startRec();
+}
+['#orb', '#mic'].forEach(sel => { const el = $(sel);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); downAt = performance.now(); clearTimeout(holdT); holdT = setTimeout(() => { if (!recR && state === 'idle') startRec(); }, 380); });
+  el.addEventListener('pointerup', e => { e.preventDefault(); clearTimeout(holdT); const held = downAt && performance.now() - downAt > 380; downAt = 0; if (held) { if (recR) finishRec(); } else press(); });
+  el.addEventListener('pointercancel', () => { clearTimeout(holdT); downAt = 0; });
+});
+
+// earphones mode: while he thinks or talks, listen for the owner; speaking over him interrupts and starts a new turn
+async function earWatch() {
+  if (!O.ear || earR || recR || !(state === 'speaking' || state === 'thinking')) return;
+  let m; try { m = await micNode(true); } catch (_) { return; }
+  const r = earR = { ...m, voiced: 0, floor: 0.008, t0: performance.now(), ring: [], ringN: 0 };
+  r.node.port.onmessage = ev => {
+    if (earR !== r) return;
+    const f = ev.data; let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i]; const rms = Math.sqrt(sum / f.length);
+    r.ring.push(new Float32Array(f)); r.ringN += f.length; while (r.ring.length > 1 && r.ringN - r.ring[0].length > audioCtx.sampleRate * 1.5) r.ringN -= r.ring.shift().length; // p184: keep his last 1.5 s
+    if (performance.now() - r.t0 < 600) { r.floor = r.floor * 0.8 + Math.min(rms, 0.05) * 0.2; return; }
+    const k = playing ? 5 : 3.6, need = playing ? 560 : 420; /* p192: while his voice plays (car speakers) ask for more */
+    if (rms > Math.max(0.025, r.floor * k)) r.voiced += f.length / audioCtx.sampleRate * 1000; else { r.voiced = Math.max(0, r.voiced - 35); r.floor = Math.min(0.15, r.floor * 0.985 + Math.min(rms, 0.15) * 0.015); }
+    r.need = need;
+    if (r.voiced > (r.need || 420)) { earR = null; r.node.port.onmessage = null; stopJarvis(); startRec(true, r.ring, r); } // p184: same mic, no gap, his first words kept
+  };
+}
+function earStop() { const r = earR; earR = null; if (r) teardown(r); }
+
+// ---------- reply audio on this phone ----------
+let playQ = [], playing = null;
+function queueAudio(b64) { playQ.push('data:audio/wav;base64,' + b64); if (!playing) nextAudio(); }
+const PLAYER = new Audio(); PLAYER.preload = 'auto'; let audioOk = false, tapHintAt = 0; /* p186: one element, unlocked once by a tap (iOS) */
+const SILENT_WAV = 'data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+function unlockAudio() { try { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {}); } catch (_) {} if (audioOk || playing) return; try { PLAYER.src = SILENT_WAV; const p = PLAYER.play(); if (p && p.then) p.then(() => { audioOk = true; }).catch(() => {}); } catch (_) {} }
+document.addEventListener('pointerdown', unlockAudio, true); document.addEventListener('touchend', unlockAudio, true);
+async function playViaCtx(u) { /* p186 fallback: the mic's AudioContext is already allowed to make sound */
+  if (!audioCtx || audioCtx.state !== 'running') throw new Error('no ctx');
+  const buf = await (await fetch(u)).arrayBuffer(); const ab = await audioCtx.decodeAudioData(buf); const src = audioCtx.createBufferSource(); src.buffer = ab; src.connect(audioCtx.destination);
+  const h = { pause() { try { src.onended = null; src.stop(); } catch (_) {} } }; playing = h; src.onended = () => { if (playing === h) nextAudio(); }; src.start(); }
+function nextAudio() { const u = playQ.shift(); if (!u) { playing = null; earLoop(); return; }
+  playing = PLAYER; PLAYER.onended = PLAYER.onerror = () => { if (playing === PLAYER) nextAudio(); }; PLAYER.src = u;
+  const p = PLAYER.play(); if (p && p.then) p.then(() => { audioOk = true; }).catch(() => { playViaCtx(u).catch(() => { if (Date.now() - tapHintAt > 60000) { tapHintAt = Date.now(); toast('Tap once so I can talk in your ears'); } nextAudio(); }); }); }
+function stopAudio() { earcon.stop(); playQ = []; if (playing) { try { playing.pause(); } catch (_) {} playing = null; } }
+
+// ---------- connection ----------
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { $('#dot').classList.add('on'); setState('idle'); if (O.ear) send({ type: 'ear_phone', on: true }); if (REPORT_ID) { const id = REPORT_ID; REPORT_ID = ''; setTimeout(() => send({ type: 'report_open', id }), 900); } }; /* p201 */
+  ws.onclose = () => { $('#dot').classList.remove('on'); setState('offline'); setTimeout(connect, 1500); };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+    switch (m.type) {
+      case 'hello': send({ type: 'life' }); if (m.build) $('#ver').textContent = 'Jarvis · build ' + m.build; break;
+      case 'status': setState(m.state); earUi(); if (m.state === 'speaking' || m.state === 'thinking') earWatch(); else if (m.state === 'idle') { earStop(); earLoop(); } break;
+      case 'screen': earShow(m.item); break;
+      case 'earmode': if (m.where === 'phone') earSet(!!m.on); else if (m.on) toast('Earphones mode on the laptop: talk over me any time'); break;
+      case 'history': $('#msgs').innerHTML = ''; lastDay = ''; for (const h of (m.items || []).slice(-80)) addMsg(h.text, h.role === 'me' ? 'me' : 'j', h.ts, h.meta); unread = false; $('#chatDot').classList.remove('on'); chatEmpty(); break;
+      case 'transcript': earcon.heard(); if (!(lastCmd && Date.now() - lastCmd.at < 5000)) lastCmd = { o: { type: 'text', text: m.text, ...opts() }, at: Date.now() }; addMsg(m.text, 'me'); caption(m.text, true); break;
+      case 'reply_delta': liveReply(m.text); break;
+      case 'reply': finishReply(m.text, m.meta || ''); send({ type: 'life' }); break;
+      case 'audio': if (O.here || O.ear) queueAudio(m.wav); break;
+      case 'life': life = m; renderFeed(); break;
+      case 'life_changed': send({ type: 'life' }); break;
+      case 'reminders': rems = m.items || []; renderFeed(); break;
+      case 'alert': alerts.push({ text: m.text, image: m.image, at: m.at || Date.now() }); addMsg('Camera: ' + m.text, 'alert'); renderFeed(); break;
+      case 'settings': S = m.settings || S; renderPills(); drawSet(); break;
+      case 'rest': rest = m; setState(state); drawSet(); break;
+      case 'openmic': openMic = !!m.on; setState(state); break;
+      case 'now': $('#now').textContent = m.text || 'Around'; break;
+      case 'ignored': toast(m.message || 'Ignored', { label: 'That was for you', run: () => send({ type: 'force_last', ...opts() }) }); earLoop(); break; /* p208 */
+      case 'info': earcon.info(m); if (!m.quiet && m.message) toast(m.message); break;
+      case 'error': errToast(m.message); break;
+      case 'reminder_fired': toast('Reminder: ' + m.text); break;
+      case 'alarm': qolAlm = m.alarm || null; renderFeed(); break; /* R2-08 */
+      case 'morning': qolM = m; renderFeed(); break; /* C3 */
+      case 'perceive': { let g = document.getElementById('percTag'); if (!g) { g = document.createElement('div'); g.id = 'percTag'; document.body.appendChild(g); } g.textContent = (m.sound ? 'Eyes + ears' : 'Eyes') + ' · clip to MiMo' + (m.n != null ? ' · ' + m.n + ' today' : ''); g.classList.toggle('on', !!m.on); break; } /* p206 */
+      case 'quiet': qolQ = m; qolQuiet(); break; /* Q3 */
+      case 'leaving': qolLeaving(m); break; /* Q-A */
+      case 'claude': qolC = m; renderFeed(); renderPills(); break; /* R1-06 */
+    }
+  };
+}
+function greet() {
+  const h = new Date().getHours(), g = h < 5 ? 'Late one.' : h < 12 ? 'Morning.' : h < 17 ? 'Afternoon.' : h < 22 ? 'Evening.' : 'Late one.';
+  $('#greetT').textContent = g;
+  const mood = life && life.mood ? String(life.mood).split(/[,.;]/)[0].trim() : '';
+  $('#greetS').textContent = mood ? 'I\'m feeling ' + mood.replace(/^(feeling|i am|i'm)\s+/i, '').toLowerCase() : '';
+}
+const _rf = renderFeed; renderFeed = function () { _rf(); greet(); };
+/* ---- Q4 (QOL): next alarm under Jarvis in the header ---- */
+{ const css = document.createElement('style'); css.textContent = '#qolAlarm{display:block;margin-top:1px;font-size:12px;line-height:16px;color:var(--fg3);white-space:nowrap}#qolAlarm:empty{display:none}'; document.head.appendChild(css);
+  const w = $('.who'); if (w) w.insertAdjacentHTML('beforeend', '<small id="qolAlarm"></small>');
+  const line = (list, hm) => { const now = Date.now(), a = (list || []).filter(r => r && r.at && r.at > now && r.at - now < 24 * 3600e3 && /\b(alarm|wake ?up|wake me)\b/i.test(String(r.text || ''))).sort((x, y) => x.at - y.at)[0];
+    return a ? 'Alarm ' + hm(a.at) + (/echo|speaker/i.test(a.text) ? ' · speaker' : '') : ''; };
+  const rf0 = renderFeed; renderFeed = function () { rf0(); const el = $('#qolAlarm'); if (el) el.textContent = line(rems, t => fmtT(t).replace(/\s?[AP]M$/i, '')); }; }
+/* ---- R2-08 (QOL): an alarm Jarvis set on his iPhone also shows in the header line ---- */
+let qolAlm = null;
+{ const rf2 = renderFeed; renderFeed = function () { rf2(); const el = $('#qolAlarm'); if (!el) return; const now = Date.now(), a = qolAlm && qolAlm.when > now && qolAlm.when - now < 24 * 3600e3 ? qolAlm : null; if (!a) return;
+  const r = (rems || []).filter(x => x && x.at && x.at > now && /\b(alarm|wake ?up|wake me)\b/i.test(String(x.text || ''))).sort((x, y) => x.at - y.at)[0];
+  if (!r || a.when <= r.at) el.textContent = 'Alarm ' + fmtT(a.when) + ' · iPhone'; }; }
+/* ---- Q3 (QOL): "staying quiet" line under Jarvis in the header; display only ---- */
+let qolQ = null, qolQT = 0;
+{ const css = document.createElement('style'); css.textContent = '.who small{display:block;margin-top:1px;font-size:12px;line-height:16px;color:var(--fg3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.who small:empty{display:none}'; document.head.appendChild(css);
+  const w = $('.who'); if (w) w.insertAdjacentHTML('beforeend', '<small id="qolQuiet"></small>'); }
+const qolQuietText = (Q, hm) => { if (!Q) return ''; const now = Date.now(), p = [];
+  if (Q.away) p.push(Q.awayArm === 'arming' ? 'Away · arming' : 'Away · armed' + (Q.awayAt ? ' ' + hm(Q.awayAt) : ''));
+  else if (Q.silent) p.push('Silent · double clap to wake me');
+  else if (Q.offUntil > now) { const m = Math.ceil((Q.offUntil - now) / 60000), h = Math.floor(m / 60); p.push('Staying quiet · ' + (h ? h + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min') + ' left'); }
+  else if (Q.gaming) p.push('Gaming · I’ll stay quiet till you talk');
+  if (Q.held > 0) p.push(Q.held === 1 ? 'Holding 1 line till you’re free' : 'Holding ' + Q.held + ' lines till you’re free');
+  return p.join(' · '); };
+function qolQuiet() { clearTimeout(qolQT); const el = $('#qolQuiet'); if (!el) return; el.textContent = qolQuietText(qolQ, t => fmtT(t).replace(/\s?[AP]M$/i, ''));
+  if (qolQ && qolQ.offUntil > Date.now() && !document.hidden) qolQT = setTimeout(qolQuiet, 60000); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) qolQuiet(); });
+/* ---- Q2 (QOL): Latest news and Claude pills; the row never cuts its last pill ---- */
+{ const css = document.createElement('style'); css.textContent = '.pills{scroll-padding-inline:16px}.pills::after{content:"";flex:none;width:8px}'; document.head.appendChild(css); }
+IC.play = '<path d="M8 5.5v13l11-6.5z"/>';
+IC.spark = '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>';
+ACT.atrioc = () => talk('Play the newest video from my news channels, full screen.');
+ACT.claude = () => { if (typeof qolC !== 'undefined' && qolC && qolC.state === 'replied') { openSheet('chat'); return; }
+  const i = $('#ask'); if (!i) return; i.value = 'Tell Claude '; $('#askF').classList.add('typing'); i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (_) {} };
+{ const rp0 = renderPills; renderPills = function () { rp0(); const b = document.querySelector('.pill[data-a="claude"]'); if (b) b.classList.toggle('on', typeof qolC !== 'undefined' && !!qolC && qolC.state === 'replied'); }; }
+/* ---- Q1 (QOL): Again and Shorter under the caption and on the earphones screen for 20 s after an answer ---- */
+{ const css = document.createElement('style');
+  css.textContent = '.qa{display:flex;gap:10px;justify-content:center;margin-top:10px;opacity:0;transition:opacity .4s var(--ease)}.qa.on{opacity:1}.qa[hidden]{display:none}'
+    + '.qa button{min-height:44px;min-width:84px;padding:0 16px;border-radius:22px;background:var(--card);border:1px solid var(--line);font-size:13px;line-height:18px;font-weight:500;color:var(--fg2);transition:transform .2s var(--spring)}'
+    + '.qa button:active{transform:scale(.94)}.ear .qa{margin-top:16px}';
+  document.head.appendChild(css); }
+let qolLast = '', qolWant = 0, qolWav = [], qolQAT = 0;
+const qolRows = [];
+for (const anchor of ['#cap', '#earSaid']) { const at = $(anchor); if (!at) continue; const r = document.createElement('div'); r.className = 'qa'; r.hidden = true;
+  r.innerHTML = '<button type="button" data-qa="again">Again</button><button type="button" data-qa="shorter">Shorter</button>'; at.after(r); qolRows.push(r); }
+const qolQAOff = () => { clearTimeout(qolQAT); qolRows.forEach(r => r.classList.remove('on')); qolQAT = setTimeout(() => qolRows.forEach(r => { r.hidden = true; }), 420); };
+const qolQAOn = () => { clearTimeout(qolQAT); qolRows.forEach(r => { r.hidden = false; }); requestAnimationFrame(() => qolRows.forEach(r => r.classList.add('on'))); qolQAT = setTimeout(qolQAOff, 20000); };
+const qolCut = t => { if (t.length <= 290) return t; const c = t.slice(0, 290), i = Math.max(c.lastIndexOf('. '), c.lastIndexOf('! '), c.lastIndexOf('? ')); return i > 80 ? c.slice(0, i + 1) : c.replace(/\s+\S*$/, '') + '.'; };
+{ const fr0 = finishReply; finishReply = function (t) { fr0.apply(this, arguments); const x = String(t || '').trim(); if (x) { qolLast = x; qolWant = Date.now(); if (state === 'idle') { qolWant = 0; qolQAOn(); } } }; }
+{ const ss0 = setState; setState = function (s) { const prev = state; ss0.apply(this, arguments);
+  if (prev === 'idle' && s !== 'idle' && s !== 'offline' && s !== 'asleep') { qolWav = []; qolQAOff(); }
+  else if (s === 'idle' && qolWant && Date.now() - qolWant < 60000) { qolWant = 0; qolQAOn(); } }; }
+{ const qa0 = queueAudio; queueAudio = function (b64) { if (qolWav.length < 120) qolWav.push(b64); return qa0.apply(this, arguments); }; }
+qolRows.forEach(r => r.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !qolLast) return; hap(); qolQAOff();
+  if (recR) cancelRec(); /* earphones mode may already be listening again */
+  if (b.dataset.qa === 'shorter') { setTimeout(() => talk('Shorter.'), 60); return; }
+  if (qolWav.length) { stopAudio(); playQ = qolWav.map(x => 'data:audio/wav;base64,' + x); nextAudio(); return; } /* same audio, no server call */
+  caption(qolLast);
+  const hr = new Date().getHours(); if (hr >= 2 && hr < 9) return; /* night: the words again, no sound */
+  const o = opts(); if (!o.speak && !o.playHere) return;
+  if (state !== 'idle') { toast('One moment, I\'m busy'); return; }
+  send({ type: 'say', text: qolCut(qolLast), speak: o.speak, playHere: o.playHere, voice: o.voice }); })); /* voice only, no model call */
+/* ---- R1-06 (QOL): Claude status as the first "For you" card while something is happening; display only ---- */
+let qolC = null, qolCT = 0;
+const qolAgo = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+/* ---- Q-A (QOL): "Leaving" on the Away pill, weekdays 7:45 to 9:00; one tap, Undo for 10 s ---- */
+function qolLeaveWin() { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(), w = d.getDay(); return w > 0 && w < 6 && m >= 465 && m < 540; }
+function qolLeaving(m) { renderPills();
+  if (!m.on) { toast('Undone. Away is off and your windows are back.'); return; }
+  toast('Away · ' + (m.arm || 'arming') + '. ' + (m.n ? 'Windows closed, screen' : 'Screen') + ' rests in 10 s.', { label: 'Undo', run: () => send({ type: 'leaving_undo' }) });
+  clearTimeout(toast.t); toast.t = setTimeout(() => $('#toast').classList.remove('on'), Math.min(10e3, Math.max(1000, (Number(m.until) || Date.now() + 10e3) - Date.now()))); }
+function qolClaudeLabel() { const c = qolC; if (!c) return 'Claude'; return c.state === 'working' ? 'Claude · working' : c.state === 'replied' ? 'Claude replied' : c.state === 'unreachable' ? 'Claude · not reachable' : c.state === 'live' ? 'Claude · live' : c.state === 'away' ? 'Claude off' : 'Claude'; }
+function qolClaudeCard() {
+  clearTimeout(qolCT); const f = $('#feed'); if (!f) return; const old = f.querySelector('[data-k^="claude-"]'); if (old) old.remove();
+  const c = qolC; if (!c || !/^(working|replied|unreachable)$/.test(c.state)) return;
+  const k = 'claude-' + c.state + '-' + c.at; if (hidden.has(k)) return;
+  const kick = c.state === 'working' ? 'Claude · working' : c.state === 'replied' ? 'Claude replied' : 'Claude · not reachable';
+  const sub = qolClaudeSub(c);
+  const html = card(k, kick, c.state === 'working' ? 'v' : c.state === 'unreachable' ? 'r' : '', `<h3>${esc(c.title || 'Your request')}</h3><p>${esc(sub)}</p>`, c.state === 'replied' ? '<button class="btn p" data-qolread="1">Read it</button>' : '');
+  const e = f.querySelector('.empty'); if (e) e.remove(); f.insertAdjacentHTML('afterbegin', html);
+  const el = f.querySelector('[data-k="' + k + '"]'); if (!el) return;
+  el.querySelector('[data-hide]').onclick = ev => { ev.stopPropagation(); hap(); el.style.transform = 'translateX(110%)'; el.style.opacity = '0'; setTimeout(() => hide(k), 280); };
+  const rd = el.querySelector('[data-qolread]'); if (rd) rd.onclick = () => { hap(); openSheet('chat'); };
+  const n = f.querySelectorAll('.card').length; $('#feedN').textContent = n ? n + (n === 1 ? ' thing' : ' things') : '';
+  qolClaudeTick();
+}
+function qolClaudeSub(c) { return c.state === 'unreachable' ? 'No word for a while. Your Claude session on the PC looks closed.' : c.state === 'working' ? (c.note || (c.n > 1 ? c.n + ' requests waiting' : 'Sent ' + qolAgo(c.at))) : 'Landed ' + qolAgo(c.at) + '. It is in the chat.'; }
+function qolClaudeTick() { /* age text only, once a minute, no re-render (the card entrance plays once) */
+  clearTimeout(qolCT); const c = qolC, el = c && document.querySelector('#feed [data-k="claude-' + c.state + '-' + c.at + '"] p'); if (!el) return;
+  el.textContent = qolClaudeSub(c); if (document.visibilityState === 'visible') qolCT = setTimeout(qolClaudeTick, 60000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) qolClaudeTick(); });
+{ const rf0 = renderFeed; renderFeed = function () { rf0(); qolClaudeCard(); }; }
+/* ---- C3 (QOL): weekday morning card, 7:30 to 9:00, first in "For you"; display only (weather from the server cache, no speech, no push) ---- */
+let qolM = null, qolMAsk = 0;
+const qolMorningNow = () => { const d = new Date(), wd = d.getDay(), m = d.getHours() * 60 + d.getMinutes(); return wd >= 1 && wd <= 5 && m >= 450 && m < 540; };
+function qolMorningCard() {
+  const f = $('#feed'); if (!f) return; const old = f.querySelector('[data-k^="morning-"]'); if (old) old.remove();
+  if (!qolMorningNow()) return;
+  if (Date.now() - qolMAsk > 10 * 60e3 && ws && ws.readyState === 1) { qolMAsk = Date.now(); send({ type: 'morning' }); }
+  const k = 'morning-' + new Date().toLocaleDateString('sv-SE'); if (hidden.has(k)) return;
+  const now = Date.now(), today = new Date().toDateString(), w = qolM && !qolM.off && now - qolM.at < 3600e3 ? qolM.wx : null;
+  const first = (rems || []).filter(r => r && r.at && r.at > now && new Date(r.at).toDateString() === today).sort((a, b) => a.at - b.at)[0];
+  const vid = (life && life.news || []).filter(n => n && !n.offered && now - n.at < 36 * 3600e3).sort((a, b) => b.at - a.at)[0];
+  if (!w && !first && !vid) return;
+  const deg = n => esc(n) + '°';
+  let body = `<h3>${esc(fmtT(now))}${w ? ' · ' + deg(w.temp) + ', feels ' + deg(w.feels) : ''}</h3>`;
+  if (w) body += `<p>${esc(w.now)}. ${esc(w.wear)}.${w.pop != null && w.pop >= 30 ? ' ' + esc(w.pop) + '% chance of rain or snow.' : ''}</p>`;
+  if (first || vid) body += '<div class="qolm">' + (first ? `<div class="rem"><b>${esc(fmtT(first.at))}</b><span>${esc(first.text)}</span></div>` : '') + (vid ? `<div class="rem"><b>New</b><span>${esc(vid.title)}${vid.who ? ' · ' + esc(vid.who) : ''}</span></div>` : '') + '</div>';
+  const e = f.querySelector('.empty'); if (e) e.remove(); f.insertAdjacentHTML('afterbegin', card(k, 'This morning', 'w', body));
+  const el = f.querySelector('[data-k="' + k + '"]'); if (!el) return;
+  el.querySelector('[data-hide]').onclick = ev => { ev.stopPropagation(); hap(); el.style.transform = 'translateX(110%)'; el.style.opacity = '0'; setTimeout(() => hide(k), 280); };
+  const n = f.querySelectorAll('.card').length; $('#feedN').textContent = n ? n + (n === 1 ? ' thing' : ' things') : '';
+}
+{ const css = document.createElement('style'); css.textContent = '.qolm{margin-top:10px}'; document.head.appendChild(css); }
+{ const rf3 = renderFeed; renderFeed = function () { rf3(); qolMorningCard(); }; }
+var REPORT_ID = ((location.search.match(/[?&]report=([\w-]{1,60})/) || [])[1]) || ''; /* p201: opened from Claude's report notification */
+try { navigator.serviceWorker && navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.type !== 'opened-from-push') return; const u = String(d.url || ''); /* p205: app already open */
+  const rid = (u.match(/[?&]report=([\w-]{1,60})/) || [])[1]; if (rid) { earSet(true); if (ws && ws.readyState === 1) setTimeout(() => send({ type: 'report_open', id: rid }), 500); else REPORT_ID = rid; return; }
+  if (/^\/app/.test(u)) location.href = u; }); } catch (_) {}
+if (O.ear || /[?&]ear=1(&|$)/.test(location.search)) setTimeout(() => earSet(true), 600); /* R1-07: ?ear=1 from the Siri Shortcut */ try { if (/[?&]ear=1(&|$)/.test(location.search)) history.replaceState(null, '', location.pathname); } catch (_) {}
+/* ---- R2-13 (VISUAL): lead pills stay in the row of three, the rest move to the scroll row below ---- */
+{ const rp2 = renderPills; renderPills = function () { rp2(); const row = $('#pills'), more = $('#pillsMore'); if (!row || !more) return;
+  more.textContent = ''; [...row.children].slice(3).forEach(b => more.appendChild(b)); more.scrollLeft = 0;
+  const c = row.querySelector('.pill[data-a="claude"]'); if (!c) return;
+  c.dataset.cs = typeof qolC !== 'undefined' && qolC && qolC.state ? qolC.state : '';
+  c.setAttribute('aria-label', typeof qolClaudeLabel === 'function' ? qolClaudeLabel() : 'Claude');
+  if (c.lastChild && c.lastChild.nodeType === 3) c.lastChild.nodeValue = 'Claude'; }; }
+chatEmpty(); greet(); renderPills(); setInterval(() => { renderPills(); greet(); }, 10 * 60e3); setInterval(() => { if (!document.hidden) send({ type: 'life' }); }, 120e3);
+connect();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) send({ type: 'life' }); });
+</script>
+</body></html>

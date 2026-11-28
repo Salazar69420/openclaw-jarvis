@@ -1,0 +1,6 @@
+[Unit]
+Description=Nightly OpenClaw gateway refresh
+
+[Service]
+Type=oneshot
+ExecStart=%h/jarvis-lab/mem-guard.sh nightly

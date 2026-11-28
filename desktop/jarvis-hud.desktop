@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Jarvis HUD
+Comment=Full-screen Jarvis interface (OpenClaw voice)
+Exec=@HOME@/jarvis-web/kiosk.sh
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=8

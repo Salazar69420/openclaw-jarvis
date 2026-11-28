@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chart</title>
+<!-- Jarvis interactive chart template (2026-11-24). Copy this file, change ONLY the DATA block, save with make_file, show with laptop_screen_show kind web.
+     Readability rules: one message per chart (put it in "takeaway"), real numbers only, units always, at most 4 series, newest on the right. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#101214;--card:#16191c;--fg:#f2f1ec;--mu:#a3a29c;--line:rgba(255,255,255,.08);--up:#8fd6a8;--down:#ff7a85}
+  *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",system-ui,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:28px 28px 20px}
+  header{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:8px}
+  h1{margin:0;font-size:30px;font-weight:700;letter-spacing:-.02em}
+  .sub{color:var(--mu);font-size:16px;margin-top:4px}
+  .hero{text-align:right}.hero b{display:block;font-size:40px;font-weight:700;color:#c9f07a;letter-spacing:-.02em}
+  .hero span{font-size:16px;font-weight:600}
+  .take{margin:14px 0 18px;padding:14px 18px;border-radius:16px;background:var(--card);border:1px solid var(--line);font-size:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px 18px 10px;height:min(62vh,560px)}
+  .src{color:#5e5d58;font-size:13px;margin-top:10px;text-align:right}
+</style></head>
+<body><div class="wrap">
+<header><div><h1 id="t"></h1><div class="sub" id="s"></div></div><div class="hero"><b id="h"></b><span id="c"></span></div></header>
+<div class="take" id="k"></div>
+<div class="card"><canvas id="cv"></canvas></div>
+<div class="src" id="src"></div>
+</div>
+<script>
+// ======== DATA: the only part to change ========
+const DATA = {
+  title: "Nvidia adjusted EPS per quarter",
+  subtitle: "Dollars per share, fiscal quarters",
+  takeaway: "Earnings per share more than doubled in two years, and the last quarter was the biggest jump.",
+  type: "line",                 // "line" or "bar"
+  unit: "$",                    // "$", "%", "", or a word like "calls"
+  labels: ["Q1 FY25","Q2 FY25","Q3 FY25","Q4 FY25","Q1 FY26","Q2 FY26","Q3 FY26"],
+  series: [{ name: "EPS", values: [0.61,0.68,0.81,0.89,0.96,1.05,1.30] }],
+  source: "Source: Nvidia earnings releases, via Atrioc Clips"
+};
+// ================================================
+const COLORS = ['#c9f07a','#7fb0ff','#f2b36d','#e58fd6'], PRE = ['$','CA$','US$','€','£','₹'].includes(DATA.unit), SUF = ['%','x'].includes(DATA.unit);
+const fmt = v => { const a = Math.abs(v), n = a >= 1e9 ? (v/1e9).toFixed(1)+'B' : a >= 1e6 ? (v/1e6).toFixed(1)+'M' : a >= 1e4 ? (v/1e3).toFixed(1)+'K' : (a >= 100 || Number.isInteger(v)) ? Math.round(v).toLocaleString() : (PRE && a < 100) ? v.toFixed(2) : v.toFixed(1);
+  return PRE ? (v < 0 ? '-' : '') + DATA.unit + n.replace('-', '') : n + (SUF ? DATA.unit : DATA.unit ? ' ' + DATA.unit : ''); };
+document.getElementById('t').textContent = DATA.title; document.getElementById('s').textContent = DATA.subtitle || '';
+document.getElementById('k').textContent = DATA.takeaway || ''; document.getElementById('src').textContent = DATA.source || '';
+const f = DATA.series[0].values;
+if (f.length) document.getElementById('h').textContent = fmt(f[f.length - 1]);
+if (DATA.series.length === 1 && f.length > 1 && f[0]) { const ch = (f[f.length - 1] - f[0]) / Math.abs(f[0]) * 100, el = document.getElementById('c');
+  el.textContent = (ch >= 0 ? '+' : '-') + Math.abs(ch).toFixed(0) + '% since ' + DATA.labels[0]; el.style.color = ch >= 0 ? 'var(--up)' : 'var(--down)'; }
+Chart.defaults.color = '#a3a29c'; Chart.defaults.font.size = 15; Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+const labelsPlugin = { id: 'vals', afterDatasetsDraw(c) { if (DATA.labels.length * DATA.series.length > 16) return; const ctx = c.ctx; ctx.save(); ctx.font = '600 14px ' + Chart.defaults.font.family; ctx.textAlign = 'center';
+  c.data.datasets.forEach((d, i) => c.getDatasetMeta(i).data.forEach((p, j) => { const v = d.data[j]; ctx.fillStyle = j === d.data.length - 1 ? '#f2f1ec' : '#a3a29c'; ctx.fillText(fmt(v), p.x, v >= 0 ? p.y - 10 : p.y + 20); })); ctx.restore(); } };
+new Chart(document.getElementById('cv'), {
+  type: DATA.type === 'bar' ? 'bar' : 'line',
+  data: { labels: DATA.labels, datasets: DATA.series.map((s, i) => ({ label: s.name, data: s.values, borderColor: COLORS[i], borderWidth: 3, tension: .3, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: COLORS[i],
+    backgroundColor: DATA.type === 'bar' ? s.values.map(v => v < 0 ? '#ff7a85' : COLORS[i]) : (DATA.series.length === 1 ? 'rgba(201,240,122,.10)' : 'transparent'), fill: DATA.type !== 'bar' && DATA.series.length === 1, borderRadius: 8, maxBarThickness: 64 })) },
+  options: { maintainAspectRatio: false, layout: { padding: { top: 26 } }, interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { display: DATA.series.length > 1, labels: { boxWidth: 14, boxHeight: 14, useBorderRadius: true, borderRadius: 4, color: '#f2f1ec' } },
+      tooltip: { padding: 12, titleFont: { size: 15 }, bodyFont: { size: 15 }, callbacks: { label: c => ' ' + c.dataset.label + ': ' + fmt(c.parsed.y) } } },
+    scales: { x: { grid: { display: false }, ticks: { color: '#a3a29c' } }, y: { grid: { color: 'rgba(255,255,255,.06)' }, border: { display: false }, ticks: { maxTicksLimit: 5, callback: v => fmt(v) } } } },
+  plugins: [labelsPlugin]
+});
+</script></body></html>

@@ -1,0 +1,23 @@
+{
+  "name": "jarvis-web",
+  "version": "1.0.0",
+  "description": "Jarvis: a voice, screen and phone front end for an OpenClaw agent that lives on your own laptop",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check wake.js && node --check camera.js && node --check device.js && node --check live.js && node --check sheets.js && node --check jarvis-mcp.js"
+  },
+  "license": "MIT",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=24.16.0"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "hyperformula": "^3.5.0",
+    "sherpa-onnx-linux-x64": "^2.0.1",
+    "sherpa-onnx-node": "^2.0.1",
+    "ws": "^8.23.0"
+  }
+}

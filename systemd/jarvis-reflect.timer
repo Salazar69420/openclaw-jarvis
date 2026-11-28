@@ -1,0 +1,9 @@
+[Unit]
+Description=Jarvis nightly reflection at 3:40 am
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

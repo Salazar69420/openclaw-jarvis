@@ -1,0 +1,33 @@
+# secrets and per-install state (Jarvis writes these next to server.js at runtime)
+.env
+.env.*
+!.env.example
+jarvis-web/.*.json
+jarvis-web/.*.jsonl
+jarvis-web/.token
+jarvis-web/.session
+jarvis-web/.internal
+jarvis-web/.ask-key
+jarvis-web/.share-key
+jarvis-web/.presence-key
+jarvis-web/.cam-sub
+jarvis-web/.kiosk*
+jarvis-web/.tapo-venv/
+jarvis-web/.tapo-authfail
+jarvis-web/.applied/
+jarvis-web/advice/
+jarvis-web/looks/
+jarvis-web/cache/
+jarvis-web/clap-tests/
+# downloaded at install time
+jarvis-web/node_modules/
+jarvis-web/models/
+jarvis-web/fonts/
+jarvis-web/bin/
+# general
+__pycache__/
+*.pyc
+*.log
+*.bak
+*.prev
+.DS_Store

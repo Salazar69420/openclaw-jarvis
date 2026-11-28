@@ -1,0 +1,6 @@
+[Unit]
+Description=Jarvis memory guard (restarts the OpenClaw gateway when memory is high and Jarvis is idle)
+
+[Service]
+Type=oneshot
+ExecStart=%h/jarvis-lab/mem-guard.sh check

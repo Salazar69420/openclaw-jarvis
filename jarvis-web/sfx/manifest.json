@@ -1,0 +1,385 @@
+{
+  "key": "D major pentatonic",
+  "transpose": 0,
+  "sample_rate": 48000,
+  "format": "wav pcm_s16le mono",
+  "master_gain": 0.5,
+  "quiet_hours": "02:00 to 09:00: only quiet_hours_ok sounds, never anything else",
+  "loudness": "max momentary loudness, K weighted 400 ms window (LUFS)",
+  "sounds": {
+    "wake": {
+      "file": "wake.wav",
+      "group": "core",
+      "night": false,
+      "duration_s": 0.34,
+      "notes": [
+        "A4",
+        "D5",
+        "A5"
+      ],
+      "lufs_target": -20,
+      "lufs_momentary_max": -20.0,
+      "true_peak_dbtp": -8.29,
+      "tp_limited": false,
+      "pairs_with": "clap or wake word accepted; orb enters listening",
+      "quiet_hours_ok": false
+    },
+    "wake_night": {
+      "file": "wake_night.wav",
+      "group": "night",
+      "night": true,
+      "duration_s": 0.36,
+      "notes": [
+        "E4",
+        "A4",
+        "E5"
+      ],
+      "lufs_target": -28,
+      "lufs_momentary_max": -28.0,
+      "true_peak_dbtp": -16.11,
+      "tp_limited": false,
+      "pairs_with": "same as wake, quiet hours only",
+      "quiet_hours_ok": true
+    },
+    "listen_end": {
+      "file": "listen_end.wav",
+      "group": "core",
+      "night": false,
+      "duration_s": 0.21,
+      "notes": [
+        "F#5",
+        "D5"
+      ],
+      "lufs_target": -20,
+      "lufs_momentary_max": -22.38,
+      "true_peak_dbtp": -6.3,
+      "tp_limited": true,
+      "pairs_with": "mic closes with speech captured; orb listening -> transcribing/thinking",
+      "quiet_hours_ok": false
+    },
+    "listen_end_night": {
+      "file": "listen_end_night.wav",
+      "group": "night",
+      "night": true,
+      "duration_s": 0.22,
+      "notes": [
+        "F#5",
+        "D5"
+      ],
+      "lufs_target": -30.4,
+      "lufs_momentary_max": -30.4,
+      "true_peak_dbtp": -12.49,
+      "tp_limited": false,
+      "pairs_with": "same as listen_end, quiet hours only",
+      "quiet_hours_ok": true
+    },
+    "nothing_heard": {
+      "file": "nothing_heard.wav",
+      "group": "core",
+      "night": false,
+      "duration_s": 0.25,
+      "notes": [
+        "E5",
+        "B4"
+      ],
+      "lufs_target": -21,
+      "lufs_momentary_max": -21.31,
+      "true_peak_dbtp": -6.3,
+      "tp_limited": true,
+      "pairs_with": "wake listener timed out with no speech; orb listening -> idle",
+      "quiet_hours_ok": false
+    },
+    "error": {
+      "file": "error.wav",
+      "group": "core",
+      "night": false,
+      "duration_s": 0.3,
+      "notes": [
+        "A4",
+        "F#4"
+      ],
+      "lufs_target": -20,
+      "lufs_momentary_max": -20.0,
+      "true_peak_dbtp": -7.47,
+      "tp_limited": false,
+      "pairs_with": "a turn, tool, call or send failed; error toast appears",
+      "quiet_hours_ok": false
+    },
+    "notify": {
+      "file": "notify.wav",
+      "group": "core",
+      "night": false,
+      "duration_s": 0.7,
+      "notes": [
+        "D5",
+        "A5",
+        "F#5"
+      ],
+      "lufs_target": -20,
+      "lufs_momentary_max": -20.0,
+      "true_peak_dbtp": -10.39,
+      "tp_limited": false,
+      "pairs_with": "reminder fired, call/text approval card appears, Jarvis has something to say",
+      "quiet_hours_ok": false
+    },
+    "alert": {
+      "file": "alert.wav",
+      "group": "firm",
+      "night": false,
+      "duration_s": 0.86,
+      "notes": [
+        "E5",
+        "A5",
+        "E5",
+        "A5"
+      ],
+      "lufs_target": -18,
+      "lufs_momentary_max": -18.0,
+      "true_peak_dbtp": -8.39,
+      "tp_limited": false,
+      "pairs_with": "camera alert card appears (people, doorbell, knock)",
+      "quiet_hours_ok": true
+    },
+    "sent": {
+      "file": "sent.wav",
+      "group": "ui",
+      "night": false,
+      "duration_s": 0.25,
+      "notes": [
+        "A5"
+      ],
+      "lufs_target": -24,
+      "lufs_momentary_max": -24.0,
+      "true_peak_dbtp": -7.27,
+      "tp_limited": false,
+      "pairs_with": "prompt, Claude prompt, or text sent from the HUD composer",
+      "quiet_hours_ok": false
+    },
+    "rest_enter": {
+      "file": "rest_enter.wav",
+      "group": "ui",
+      "night": false,
+      "duration_s": 0.86,
+      "notes": [
+        "A5",
+        "F#5",
+        "D5",
+        "A4"
+      ],
+      "lufs_target": -26,
+      "lufs_momentary_max": -26.0,
+      "true_peak_dbtp": -16.07,
+      "tp_limited": false,
+      "pairs_with": "screen goes to rest (not in quiet hours)",
+      "quiet_hours_ok": false
+    },
+    "rest_wake": {
+      "file": "rest_wake.wav",
+      "group": "ui",
+      "night": false,
+      "duration_s": 0.52,
+      "notes": [
+        "D5",
+        "E5",
+        "F#5",
+        "A5",
+        "B5",
+        "D6"
+      ],
+      "lufs_target": -24,
+      "lufs_momentary_max": -24.0,
+      "true_peak_dbtp": -12.76,
+      "tp_limited": false,
+      "pairs_with": "screen wakes from rest (not in quiet hours)",
+      "quiet_hours_ok": false
+    },
+    "window_open": {
+      "file": "window_open.wav",
+      "group": "ui",
+      "night": false,
+      "duration_s": 0.09,
+      "notes": [
+        "A5"
+      ],
+      "lufs_target": -25,
+      "lufs_momentary_max": -25.0,
+      "true_peak_dbtp": -6.9,
+      "tp_limited": false,
+      "pairs_with": "overlay window or sheet opens (start of the open animation)",
+      "quiet_hours_ok": false
+    },
+    "window_close": {
+      "file": "window_close.wav",
+      "group": "ui",
+      "night": false,
+      "duration_s": 0.08,
+      "notes": [
+        "D5"
+      ],
+      "lufs_target": -25,
+      "lufs_momentary_max": -25.0,
+      "true_peak_dbtp": -6.58,
+      "tp_limited": false,
+      "pairs_with": "overlay window or sheet closes (start of the close animation)",
+      "quiet_hours_ok": false
+    },
+    "call_connected": {
+      "file": "call_connected.wav",
+      "group": "core",
+      "night": false,
+      "duration_s": 0.42,
+      "notes": [
+        "F#5",
+        "B5"
+      ],
+      "lufs_target": -21,
+      "lufs_momentary_max": -21.0,
+      "true_peak_dbtp": -6.97,
+      "tp_limited": false,
+      "pairs_with": "phone call placed or connected, live chat starts, call handed to the owner",
+      "quiet_hours_ok": false
+    },
+    "call_ended": {
+      "file": "call_ended.wav",
+      "group": "core",
+      "night": false,
+      "duration_s": 0.45,
+      "notes": [
+        "A5",
+        "D5"
+      ],
+      "lufs_target": -21,
+      "lufs_momentary_max": -21.0,
+      "true_peak_dbtp": -8.28,
+      "tp_limited": false,
+      "pairs_with": "phone call or live chat ends",
+      "quiet_hours_ok": false
+    },
+    "timer_done": {
+      "file": "timer_done.wav",
+      "group": "firm",
+      "night": false,
+      "duration_s": 1.55,
+      "notes": [
+        "F#5",
+        "D5",
+        "A5",
+        "F#5",
+        "D5",
+        "A5"
+      ],
+      "lufs_target": -18,
+      "lufs_momentary_max": -18.0,
+      "true_peak_dbtp": -9.09,
+      "tp_limited": false,
+      "pairs_with": "a timer reaches zero",
+      "quiet_hours_ok": false
+    },
+    "comeback_a": {
+      "file": "comeback_a.wav",
+      "group": "comeback",
+      "night": false,
+      "duration_s": 2.4,
+      "notes": [
+        "D3",
+        "A3",
+        "D4",
+        "E4",
+        "F#4",
+        "A5"
+      ],
+      "lufs_target": -18,
+      "pairs_with": "back from silent mode: the HUD comeback animation (ui9/ui10)",
+      "quiet_hours_ok": false
+    },
+    "comeback_b": {
+      "file": "comeback_b.wav",
+      "group": "comeback",
+      "night": false,
+      "duration_s": 2.4,
+      "notes": [
+        "D3",
+        "G3",
+        "B3",
+        "D4",
+        "F#4",
+        "F#5"
+      ],
+      "lufs_target": -18,
+      "pairs_with": "back from silent mode: the HUD comeback animation (ui9/ui10)",
+      "quiet_hours_ok": false
+    },
+    "comeback_c": {
+      "file": "comeback_c.wav",
+      "group": "comeback",
+      "night": false,
+      "duration_s": 2.4,
+      "notes": [
+        "B2",
+        "F#3",
+        "B3",
+        "C#4",
+        "E4",
+        "E5"
+      ],
+      "lufs_target": -18,
+      "pairs_with": "back from silent mode: the HUD comeback animation (ui9/ui10)",
+      "quiet_hours_ok": false
+    },
+    "comeback_short": {
+      "file": "comeback_short.wav",
+      "group": "comeback",
+      "night": false,
+      "duration_s": 1.05,
+      "notes": [
+        "D4",
+        "F#4",
+        "A4",
+        "A5"
+      ],
+      "lufs_target": -22,
+      "pairs_with": "back from silent mode: the HUD comeback animation (ui9/ui10)",
+      "quiet_hours_ok": false
+    },
+    "comeback_hud_a": {
+      "file": "comeback_hud_a.wav",
+      "group": "comeback",
+      "night": false,
+      "duration_s": 2.6,
+      "notes": [],
+      "lufs_target": -18,
+      "pairs_with": "back from silent mode: the holographic HUD boot (ui11)",
+      "quiet_hours_ok": false
+    },
+    "comeback_hud_b": {
+      "file": "comeback_hud_b.wav",
+      "group": "comeback",
+      "night": false,
+      "duration_s": 2.6,
+      "notes": [],
+      "lufs_target": -18,
+      "pairs_with": "back from silent mode: the holographic HUD boot (ui11)",
+      "quiet_hours_ok": false
+    },
+    "comeback_hud_c": {
+      "file": "comeback_hud_c.wav",
+      "group": "comeback",
+      "night": false,
+      "duration_s": 2.6,
+      "notes": [],
+      "lufs_target": -18,
+      "pairs_with": "back from silent mode: the holographic HUD boot (ui11)",
+      "quiet_hours_ok": false
+    },
+    "comeback_hud_short": {
+      "file": "comeback_hud_short.wav",
+      "group": "comeback",
+      "night": false,
+      "duration_s": 1.2,
+      "notes": [],
+      "lufs_target": -22,
+      "pairs_with": "back from silent mode: the holographic HUD boot (ui11)",
+      "quiet_hours_ok": false
+    }
+  }
+}

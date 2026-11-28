@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly OpenClaw gateway refresh at 4:45 am
+
+[Timer]
+OnCalendar=*-*-* 04:45:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

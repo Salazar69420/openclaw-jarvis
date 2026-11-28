@@ -1,0 +1,17 @@
+[Unit]
+Description=Jarvis web voice front end for OpenClaw (local STT/TTS, HUD, phone app)
+After=network-online.target openclaw-gateway.service
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/jarvis-web
+# install.sh replaces @NODE_DIR@ with the folder of your node binary (from nvm)
+Environment=PATH=@NODE_DIR@:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=NODE_ENV=production
+ExecStart=@NODE_DIR@/node server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

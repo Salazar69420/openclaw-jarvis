@@ -1,0 +1,6 @@
+[Unit]
+Description=Jarvis nightly reflection (updates his SOUL.md and folds the day's notes into memory)
+
+[Service]
+Type=oneshot
+ExecStart=%h/jarvis-lab/reflect.sh yesterday
