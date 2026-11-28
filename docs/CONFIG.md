@@ -45,6 +45,13 @@ Stored in `.settings.json`. A few worth knowing:
 | `morningChannels` | `[[key, handle], ...]` for the morning video gists, for example `[["news1", "SomeChannel"]]` |
 | `autoAway`, `awayAfterMin` | Away mode from your phone's presence |
 | `faceTrack` | Camera follows your face (do not use with the camera's own auto track) |
+| `protocols` | `false` turns every protocol off |
+| `protoAsk` | `false` makes Radio Silence, Player One and Popcorn engage without asking first |
+| `protoAlways` | `{ "player": true }` and so on: the protocols you answered "yes, always" to |
+| `companyMode` | `false` turns the Boardroom Protocol off |
+| `recall` | `false` turns automatic memory recall off |
+| `recallMin` | How close a memory must be to ride along (default 0.42; lower recalls more) |
+| `spokenCap` | How many characters he says before "Want more?" (default 280) |
 
 ## Models
 

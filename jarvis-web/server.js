@@ -1969,7 +1969,15 @@ function initiative(kind, text) { proLog.push({ at: Date.now(), words: nagWords(
 function initLanded(how) { if (lastInit && !lastInit.landed && Date.now() - lastInit.at < 10 * 60e3) { lastInit.landed = true; initLog({ kind: 'landed', of: lastInit.kind, how, after_s: Math.round((Date.now() - lastInit.at) / 1000) }); } }
 const LAB_TEXT_RE = /^\s*(\[lab\]|\(lab rehearsal|\[voice\]\s*\(lab rehearsal)/i, LAB_USER_RE = /claude-lab|^bench-/; /* R1-01 */
 const isLabText = t => LAB_TEXT_RE.test(String(t || '')); const labLog = []; /* R1-01: lab and bench lines, never in history */
-function remember(role, text, meta, files) { if (role === 'me' && proLog.length && Date.now() - proLog[proLog.length - 1].at < 3 * 60e3 && BRUSH_RE.test(String(text || ''))) { proLog[proLog.length - 1].brushed = true; console.log('nudge: he brushed it off, that topic waits 3 h'); } /* p211 */ if (role === 'me' && (isLabText(text) || (activeCtx && activeCtx.lab))) { labLog.push({ role: 'lab', text: String(text || '').slice(0, 2000), meta: meta || '', ts: Date.now() }); while (labLog.length > 40) labLog.shift(); console.log('lab: a lab line kept out of history'); return; } if (role === 'me') { memDirty++; lastTurnAt = Date.now(); initLanded('he answered'); } history.push({ role, text, meta: meta || '', ...(files && files.length ? { files } : {}), ts: Date.now() }); while (history.length > 40) history.shift(); saveHistorySoon(); }
+function convoLog(role, text, meta) { /* p235: the day's conversations, kept for recall (workspace/convo, 0600) */
+  try { if (role !== 'me' && role !== 'jarvis') return; if (activeCtx && (activeCtx.lab || activeCtx.test)) return; if (isLabText(text)) return;
+    const t0 = String(text || '').replace(/\s+/g, ' ').trim(); if (!t0) return;
+    const d = localDay(Date.now()), f = path.join(os.homedir(), '.openclaw', 'workspace', 'convo', d + '.md'); fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
+    if (!fs.existsSync(f)) fs.writeFileSync(f, `# Conversations ${d}\n\n`, { mode: 0o600 });
+    const kind = meta && /thought|reminder|coach|camera|after the call/.test(String(meta)) ? ' (' + String(meta).split(' ·')[0] + ')' : '';
+    fs.appendFileSync(f, `- ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} ${role === 'me' ? (OWNER) : 'Jarvis'}${kind}: ${t0.slice(0, 600)}\n`);
+  } catch (_) { /* best effort */ } }
+function remember(role, text, meta, files) { convoLog(role, text, meta); if (role === 'me' && proLog.length && Date.now() - proLog[proLog.length - 1].at < 3 * 60e3 && BRUSH_RE.test(String(text || ''))) { proLog[proLog.length - 1].brushed = true; console.log('nudge: he brushed it off, that topic waits 3 h'); } /* p211 */ if (role === 'me' && (isLabText(text) || (activeCtx && activeCtx.lab))) { labLog.push({ role: 'lab', text: String(text || '').slice(0, 2000), meta: meta || '', ts: Date.now() }); while (labLog.length > 40) labLog.shift(); console.log('lab: a lab line kept out of history'); return; } if (role === 'me') { memDirty++; lastTurnAt = Date.now(); initLanded('he answered'); } history.push({ role, text, meta: meta || '', ...(files && files.length ? { files } : {}), ts: Date.now() }); while (history.length > 40) history.shift(); saveHistorySoon(); }
 const tally = { since: Date.now(), turns: 0, spend: 0 };
 
 // ---- system stats for the HUD (read from /proc and /sys; nothing leaves the laptop) ----
@@ -3292,8 +3300,8 @@ async function nsEmbed(texts, type) { const key = orKey(); if (!key) throw new E
   const r = await fetch('https://openrouter.ai/api/v1/embeddings', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: NS_MODEL, input_type: type, input: texts }) });
   const j = await r.json().catch(() => ({})); if (!j.data) throw new Error('embed failed: ' + String((j.error && j.error.message) || r.status).slice(0, 100)); if (j.usage && typeof j.usage.cost === 'number') tally.spend += j.usage.cost; return j.data.map(d => d.embedding); }
 function nsFiles() { const out = []; const add = f => { try { const st = fs.statSync(f); if (st.isFile() && st.size < 400000) out.push({ f, sig: st.size + ':' + st.mtimeMs }); } catch (_) {} };
-  for (const n of ['GROWTH.md', 'MEMORY.md', 'USER.md', 'AGENDA.md', 'DREAMS.md', 'wishes.md']) add(path.join(NS_WS, n));
-  for (const d of ['videos', 'memory']) { try { for (const n of fs.readdirSync(path.join(NS_WS, d))) if (/\.md$/i.test(n)) add(path.join(NS_WS, d, n)); } catch (_) {} } return out; }
+  for (const n of ['GROWTH.md', 'MEMORY.md', 'USER.md', 'AGENDA.md', 'DREAMS.md', 'wishes.md', 'PEOPLE.md', 'PROMISES.md', 'routines.md', 'GOALS.md', 'finance/goals.md']) add(path.join(NS_WS, n)); /* p235: more of his life */
+  for (const d of ['videos', 'memory', 'days', 'reviews', 'recordings', 'convo']) { try { for (const n of fs.readdirSync(path.join(NS_WS, d))) if (/\.md$/i.test(n)) add(path.join(NS_WS, d, n)); } catch (_) {} } return out; }
 function nsChunks(text) { const parts = String(text).split(/\n\s*\n/), out = []; let cur = '';
   for (const p of parts) { if ((cur + '\n\n' + p).length > 1200 && cur) { out.push(cur); cur = ''; } cur = cur ? cur + '\n\n' + p : p; while (cur.length > 1600) { out.push(cur.slice(0, 1200)); cur = cur.slice(1200); } }
   if (cur.trim()) out.push(cur); return out.filter(c => c.trim().length > 40); }
@@ -3303,16 +3311,101 @@ async function nsRefresh() { if (nsBusy) return; nsBusy = true; let n = 0;
     nsIndex.chunks = nsIndex.chunks.filter(c => keep.has(c.file)); for (const k of Object.keys(nsIndex.files)) if (!keep.has(k)) delete nsIndex.files[k];
     for (const { f, sig } of files) { if (nsIndex.files[f] === sig) continue; const ch = nsChunks(fs.readFileSync(f, 'utf8')); const vecs = [];
       for (let i = 0; i < ch.length; i += 32) vecs.push(...await nsEmbed(ch.slice(i, i + 32), 'document'));
-      nsIndex.chunks = nsIndex.chunks.filter(c => c.file !== f).concat(ch.map((t, i) => ({ file: f, text: t, vec: vecs[i].map(x => Math.round(x * 1e4) / 1e4) }))); nsIndex.files[f] = sig; n++; }
+      nsIndex.chunks = nsIndex.chunks.filter(c => c.file !== f).concat(ch.map((t, i) => ({ file: f, d: nsDay(f), text: t, vec: vecs[i].map(x => Math.round(x * 1e4) / 1e4) }))); nsIndex.files[f] = sig; n++; }
     if (n) { fs.writeFileSync(NS_FILE + '.tmp', JSON.stringify(nsIndex), { mode: 0o600 }); fs.renameSync(NS_FILE + '.tmp', NS_FILE); console.log(`notes: indexed ${n} changed file(s), ${nsIndex.chunks.length} chunks`); }
   } catch (e) { console.log('notes: index failed: ' + e.message); } finally { nsBusy = false; } }
-setTimeout(() => nsRefresh(), 20000).unref(); setInterval(() => nsRefresh(), 30 * 60e3).unref();
+setTimeout(() => nsRefresh(), 20000).unref(); setInterval(() => nsRefresh(), 10 * 60e3).unref(); /* p235: every 10 min */
+function nsDay(f) { const m = /(\d{4}-\d\d-\d\d)/.exec(path.basename(f)); if (m) return m[1]; try { return localDay(fs.statSync(f).mtimeMs); } catch (_) { return ''; } }
+const nsDot = (a, b) => { let s2 = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s2 += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s2 / (Math.sqrt(na * nb) || 1); };
+const NS_STOP = new Set('the and for you your with that this what was are have has had but not can could would should about from they them then than there their when where which who how why does did done just like really also into onto over some any all our out get got going want need tell said says know think jarvis owner please okay yeah right now today'.split(' '));
+function nsRank(v, q, opt) { /* p235: meaning + exact words + recency */
+  opt = opt || {}; const toks = [...new Set((String(q).toLowerCase().match(/[a-z0-9&$]{3,}/g) || []).filter(t => !NS_STOP.has(t)))].slice(0, 12), now = Date.now();
+  return nsIndex.chunks.filter(c => !(opt.skip && opt.skip(c))).map(c => { const cos = nsDot(v, c.vec), lc = c.text.toLowerCase(); let kw = 0; for (const t of toks) if (lc.includes(t)) kw += /\d|^[a-z]{3,5}$/.test(t) ? 0.03 : 0.02;
+    const d = c.d || nsDay(c.file), dated = /\d{4}-\d\d-\d\d/.test(path.basename(c.file)), age = dated && d ? (now - new Date(d + 'T12:00:00').getTime()) / 864e5 : 99, rec = age < 3 ? 0.04 : age < 14 ? 0.02 : 0;
+    return { c, cos, s: cos + Math.min(0.12, kw) + rec, d }; }).sort((a, b) => b.s - a.s); }
+async function autoRecall(text, ctx) { /* p235: the memories worth having in mind for this message */
+  if (settings.recall === false || !nsIndex.chunks.length || (ctx && ctx.initiative)) return ''; /* lab turns recall too, like real ones */
+  const q = String(text || '').trim(); if (q.split(/\s+/).length < 4) return '';
+  const t0 = Date.now(), today = localDay(Date.now());
+  const v = await Promise.race([nsEmbed([q.slice(0, 1000)], 'query').then(x => x[0]).catch(() => null), new Promise(r => setTimeout(() => r(null), 1500))]); if (!v) return '';
+  const min = Number(settings.recallMin) || 0.42, top = nsRank(v, q, { skip: c => /\/convo\//.test(c.file) && (c.d || nsDay(c.file)) === today }).filter(x => x.s >= min).slice(0, 3);
+  if (!top.length) { console.log(`recall: nothing above ${min} (${Date.now() - t0} ms)`); return ''; }
+  console.log(`recall: ${top.length} memories (${top.map(x => x.s.toFixed(2)).join(', ')}) ${Date.now() - t0} ms`);
+  return '(Memory, recalled automatically because it may relate to this; use it only if it truly fits, bring it up the way a friend remembers, never list it or read it out: ' + top.map(x => `[${path.relative(NS_WS, x.c.file)}${x.d ? ', ' + x.d : ''}] ${x.c.text.replace(/\s+/g, ' ').slice(0, 300)}`).join(' | ') + ')'; }
 async function notesSearch(q) { q = String(q || '').trim(); if (!q) return 'I need what to look for.'; if (!nsIndex.chunks.length) { await nsRefresh(); if (!nsIndex.chunks.length) return 'The notes index is empty.'; }
-  const [v] = await nsEmbed([q.slice(0, 1000)], 'query'); const dot = (a, b) => { let s2 = 0, na = 0, nb = 0; for (let i = 0; i < a.length; i++) { s2 += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return s2 / (Math.sqrt(na * nb) || 1); };
-  const top = nsIndex.chunks.map(c => ({ c, s: dot(v, c.vec) })).sort((a, b) => b.s - a.s).slice(0, 5);
-  return top.map(({ c, s: sc }) => `[${path.relative(NS_WS, c.file)} · ${sc.toFixed(2)}] ${c.text.replace(/\s+/g, ' ').slice(0, 500)}`).join('\n\n'); }
+  const [v] = await nsEmbed([q.slice(0, 1000)], 'query');
+  const top = nsRank(v, q).slice(0, 6); /* p235 */
+  return top.map(({ c, s: sc, d }) => `[${path.relative(NS_WS, c.file)}${d ? ' · ' + d : ''} · ${sc.toFixed(2)}] ${c.text.replace(/\s+/g, ' ').slice(0, 500)}`).join('\n\n'); }
+// ---- p239: market_data. Stock, ETF and company numbers in one call (stockanalysis.com tables), with an optional chart ----
+// Shared by server.js (pasted in) and the standalone test at the bottom (node market_data.js test).
+const MD_UA = { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150 Safari/537.36' };
+const mdCache = new Map();
+async function mdGet(url) { const c = mdCache.get(url); if (c && Date.now() - c.at < 10 * 60e3) return c.v;
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
+  try { const r = await fetch(url, { headers: MD_UA, signal: ac.signal }); const v = { status: r.status, text: await r.text() }; if (r.ok) mdCache.set(url, { at: Date.now(), v }); return v; }
+  finally { clearTimeout(to); } }
+const MD_ALIAS = { google: 'GOOGL', alphabet: 'GOOGL', facebook: 'META', 's&p 500': 'SPY', 's&p': 'SPY', 'sp500': 'SPY', 's and p': 'SPY', nasdaq: 'QQQ', 'nasdaq 100': 'QQQ', sobeys: 'TSX:EMP.A', empire: 'TSX:EMP.A', 'no frills': 'TSX:L', zehrs: 'TSX:L', loblaws: 'TSX:L', 'metro inc': 'TSX:MRU', 'shoppers drug mart': 'TSX:L' };
+async function mdResolve(q) {
+  let s = String(q || '').trim(); if (!s) return null; const low = s.toLowerCase(); if (MD_ALIAS[low]) s = MD_ALIAS[low];
+  const tsx = /^(?:tsx|tse)[:\/ ]\s*([a-z0-9.\-]+)$/i.exec(s) || /^([a-z0-9\-]+(?:\.[a-z]{1,2})?)\.(?:to|tsx)$/i.exec(s);
+  if (tsx) return { path: 'quote/tsx/' + tsx[1].toUpperCase(), name: tsx[1].toUpperCase(), sym: tsx[1].toUpperCase() };
+  const j = await mdGet('https://stockanalysis.com/api/search?q=' + encodeURIComponent(s)); let d = []; try { d = JSON.parse(j.text).data || []; } catch (_) { /* none */ }
+  d = d.filter(x => x && x.s);
+  const up = s.toUpperCase().replace(/^\$/, ''), us = x => !String(x.s).includes('/'), tsxL = x => /^tsx\//i.test(x.s);
+  const pick = d.find(x => us(x) && String(x.id).toUpperCase() === up) || d.find(x => String(x.id).toUpperCase() === 'TSX-' + up) || d.find(x => us(x) || tsxL(x)) || d.find(x => !/^otc\//i.test(x.s)) || d[0]; if (!pick) return null;
+  const path = us(pick) ? (pick.t === 'e' ? 'etf/' : 'stocks/') + pick.s.toLowerCase() : 'quote/' + pick.s;
+  return { path, name: pick.n || s, sym: String(pick.id || pick.s).split('-').pop().toUpperCase() }; }
+const mdCell = c => c.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+function mdTable(html, idx) { const tabs = String(html).match(/<table[\s\S]*?<\/table>/g) || []; const t = tabs[idx || 0]; if (!t) return null;
+  return (t.match(/<tr[\s\S]*?<\/tr>/g) || []).map(tr => (tr.match(/<t[hd][^>]*>[\s\S]*?<\/t[hd]>/g) || []).map(mdCell)); }
+function mdLabel(l) { const w = String(l || '').split(' '); for (let k = 1; k <= w.length / 2; k++) { const p = w.slice(0, k).join(' '), rest = w.slice(k).join(' '); if (rest.startsWith(p)) return p; } return String(l || ''); }
+const mdNum = v => { const n = parseFloat(String(v).replace(/,/g, '').replace(/%$/, '')); return Number.isFinite(n) ? n : 0; };
+async function marketData(a, ctx, drawChart) {
+  const syms = (Array.isArray(a.symbols) ? a.symbols : String(a.symbols || a.symbol || '').split(/[,;]/)).map(x => String(x).trim()).filter(Boolean).slice(0, 6);
+  const what = String(a.what || 'overview'); if (!syms.length) return 'Give me a ticker or a company name.';
+  const sub = { overview: '', income: 'financials/', cash_flow: 'financials/cash-flow-statement/', balance: 'financials/balance-sheet/', holdings: 'holdings/' }[what];
+  if (sub === undefined) return 'what must be overview, income, cash_flow, balance or holdings.';
+  const q = a.quarterly && sub && what !== 'holdings' ? '?p=quarterly' : '';
+  const want = (Array.isArray(a.rows) ? a.rows : String(a.rows || '').split(/[,;]/)).map(x => String(x).trim().toLowerCase()).filter(Boolean);
+  const t0 = Date.now();
+  const res = await Promise.all(syms.map(async s => { try {
+    const r = await mdResolve(s); if (!r) return { s, err: 'not found' };
+    const pg = await mdGet(`https://stockanalysis.com/${r.path}/${sub}${q}`); if (pg.status !== 200) return { s, r, err: 'page ' + pg.status };
+    let rows = mdTable(pg.text, 0); if (!rows || rows.length < 2) return { s, r, err: 'no table on the page' };
+    if (sub && what !== 'holdings') for (let i = 1; i < 12; i++) { const t = mdTable(pg.text, i); if (!t) break; if (t[0] && /^Fiscal Year|^Fiscal Quarter|^Quarter/i.test(t[0][0])) rows = rows.concat(t.filter(c => !/^(Fiscal Year|Fiscal Quarter|Quarter Ending|Period Ending)/i.test(c[0] || ''))); } /* the page splits into several tables */
+    const um = /in (millions|thousands|billions)(?: of)? ([A-Z]{3})/i.exec(pg.text);
+    return { s, r, rows, unit: um ? um[1].toLowerCase() + ' ' + um[2] : '' };
+  } catch (e) { return { s, err: String(e.message || e).slice(0, 60) }; } }));
+  const out = [], series = []; let labels = null, unit = '';
+  for (const x of res) {
+    if (x.err) { out.push(`${x.s}: ${x.err}`); continue; }
+    const name = `${x.r.name}${x.r.sym && x.r.sym !== x.r.name ? ' (' + x.r.sym + ')' : ''}`;
+    if (what === 'holdings') { const body = x.rows.slice(1, 1 + Math.min(30, Number(a.top) || 15));
+      out.push(`${name} top ${body.length} holdings by weight: ` + body.map(c => `${c[1]} ${c[2]} ${c[3]}`).join('; '));
+      if (a.chart) { labels = labels || body.map(c => c[1].replace(/^[A-Z]+:/, '')); series.push({ name: x.r.sym, values: body.map(c => mdNum(c[3])) }); unit = '%'; } continue; }
+    if (what === 'overview') { out.push(`${name}: ` + x.rows.filter(c => c.length >= 2).map(c => c[0] + ' ' + c[1]).slice(0, 16).join('; ')); continue; }
+    const head = x.rows[0].slice(1, 1 + (Number(a.years) || 6));
+    let body = x.rows.slice(1).filter(c => c.length > 1 && !/^Period Ending/i.test(c[0]));
+    if (want.length) { const L = c => mdLabel(c[0]).toLowerCase(); body = want.map(w => body.find(c => L(c) === w) || body.find(c => L(c).startsWith(w)) || body.find(c => L(c).includes(w))).filter((c, i, arr) => c && arr.indexOf(c) === i); } else body = body.slice(0, 14); /* one best row per ask */
+    out.push(`${name} ${what.replace('_', ' ')}${q ? ' (quarterly)' : ''} in ${x.unit || 'millions'}; columns ${head.join(', ')}:\n` + (body.length ? body.map(c => `${mdLabel(c[0])}: ${c.slice(1, 1 + head.length).join(' | ')}`).join('\n') : '(no row matched ' + want.join(', ') + '; rows here: ' + x.rows.slice(1, 25).map(c => mdLabel(c[0])).join(', ') + ')'));
+    if (a.chart && body.length) {
+      if (syms.length > 1) { const k = /^TTM$/i.test(head[0]) && head.length > 1 ? 1 : 0; labels = labels || syms.map(s => s.toUpperCase());
+        const row = body[0], i = series.findIndex(z => z.name === mdLabel(row[0])); if (i < 0) series.push({ name: mdLabel(row[0]), values: [] });
+        series[series.findIndex(z => z.name === mdLabel(row[0]))].values[syms.indexOf(x.s)] = mdNum(row[1 + k]); }
+      else { labels = head.slice().reverse(); for (const c of body.slice(0, 4)) series.push({ name: mdLabel(c[0]), values: c.slice(1, 1 + head.length).reverse().map(mdNum) }); }
+      unit = unit || '$'; }
+  }
+  let note = '';
+  if (a.chart && series.length && labels && drawChart) {
+    for (const z of series) for (let i = 0; i < labels.length; i++) if (z.values[i] == null) z.values[i] = 0;
+    let u = unit; const mx = Math.max(0, ...series.flatMap(z => z.values)); if (u === '$' && mx >= 10000) { for (const z of series) z.values = z.values.map(v => Math.round(v / 100) / 10); u = '$B'; } else if (u === '$') u = '$M';
+    try { note = '\n' + await drawChart({ title: String(a.title || `${syms.join(', ')}: ${what.replace('_', ' ')}`).slice(0, 80), type: what === 'holdings' || syms.length > 1 ? 'bar' : 'line', labels, series: series.slice(0, 4), unit: u, subtitle: 'Source: stockanalysis.com', takeaway: String(a.takeaway || '') }, ctx); }
+    catch (e) { note = '\nThe chart failed: ' + String(e.message || e).slice(0, 80); } }
+  return out.join('\n\n') + note + `\n(Source: stockanalysis.com, ${Date.now() - t0} ms. Name the source when you quote these.)`;
+}
 const TOOLS = [
-  { type: 'function', function: { name: 'notes_search', description: ("Search " + OWNER + "'s own notes by meaning: the video transcript notes you have read (videos/), daily memory, GROWTH, MEMORY, USER, AGENDA, DREAMS and his wish list. Use it before giving an opinion (opinions only from sources you have read), when he asks what you know or remember about a topic, or what a creator said. Returns the 5 best passages with their file names; name the source when you use one."), parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } },
+  { type: 'function', function: { name: 'market_data', description: 'Use this FIRST for any stock, ETF or company number: price, market cap, P/E, revenue, profit, free cash flow, capital expenditures, debt, ETF holdings and their weights. One call returns clean numbers (stockanalysis.com) in under a second, for up to 6 symbols at once (tickers or company names; Canadian ones work too, like loblaw, sobeys, XEQT.TO). With chart true it also draws the chart itself, so do not call make_chart after it. Much faster and more accurate than web_fetch of finance pages. what: overview (price and key stats), income (revenue, profit), cash_flow (operating cash flow, capital expenditures, free cash flow), balance (cash, debt), holdings (an ETF top holdings with weight percent). rows: the line names you want, like ["revenue"] or ["free cash flow", "capital expenditures"]. Several symbols with one row and chart true draws a comparison bar chart. Put ALL the symbols in ONE call (symbols: ["loblaw", "sobeys", "metro"]), never one call per company, and set chart true whenever he wants to see it or there are 3 or more numbers.', parameters: { type: 'object', properties: { symbols: { type: 'array', items: { type: 'string' } }, what: { type: 'string', enum: ['overview', 'income', 'cash_flow', 'balance', 'holdings'] }, rows: { type: 'array', items: { type: 'string' } }, years: { type: 'number' }, quarterly: { type: 'boolean' }, top: { type: 'number' }, chart: { type: 'boolean' }, title: { type: 'string' }, takeaway: { type: 'string', description: 'one line takeaway for the chart' } }, required: ['symbols', 'what'] } } },
+  { type: 'function', function: { name: 'notes_search', description: ("Search everything you remember, by meaning and exact words: past conversations with " + OWNER + " (convo/, by day), day stories (days/), Sunday reviews, recordings, the video notes you have read (videos/), daily memory, people, promises, routines, goals, GROWTH, MEMORY, USER, AGENDA, DREAMS and his wish list. Results are dated. Use it for anything about the past (what he said, decided, watched, bought, felt), before giving an opinion, and when a few memories that came with the message are not enough. Use it before giving an opinion (opinions only from sources you have read), when he asks what you know or remember about a topic, or what a creator said. Returns the 5 best passages with their file names; name the source when you use one."), parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } },
   { type: 'function', function: { name: 'calendar', description: (OWNER + "'s Google Calendar (primary, your local time). list: events between from and to (dates like 2026-11-27, or today/tomorrow; default the next 7 days). add: title + start (local, like 2026-11-27T15:00) + end or minutes (default 60), optional location/notes. move: change an event by id (new start keeps its length unless end/minutes given; can also change title/location/notes). delete: by id, ONLY with confirm true after he said yes to deleting that exact event. Never invites anyone. Use it to schedule and manage his time; say times as digits."), parameters: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'add', 'move', 'delete'] }, from: { type: 'string' }, to: { type: 'string' }, title: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' }, minutes: { type: 'number' }, location: { type: 'string' }, notes: { type: 'string' }, id: { type: 'string' }, confirm: { type: 'boolean' } }, required: ['action'] } } },
   { type: 'function', function: { name: 'window_open', description: ("Pull something up on the laptop screen as a window over the Jarvis screen. This is the default for \"pull up\", \"open\", \"show me\", \"bring up\": web pages and web searches, YouTube videos, the owner's files and folders on the laptop (found by name words, e.g. \"lease pdf\", \"latest resume\", \"downloads\"), live terminal logs (jarvis, openclaw, system monitor, nightly reflection, memory guard, or any running service), chats (your conversation with " + OWNER + ", your chats with Claude, your own-time thinking, OpenClaw main), notes and images. Windows start small; up to 6 can be open at once, numbered 1 to 6, so he can multitask. Spreadsheets open on the main screen instead. To play a video as the main thing on screen, laptop_screen_show still works."),
     parameters: { type: 'object', properties: {
@@ -3416,8 +3509,8 @@ const TOOLS = [
   { type: 'function', function: { name: 'earphones_mode', description: ("Earphones mode: " + OWNER + " wears earphones, so you keep listening while you think and talk and he can simply talk over you to interrupt (no double clap). On the laptop it turns on by itself when headphones become the laptop speaker: when he asks to connect his earphones/earbuds (e.g. JBL Vibe Beam 2) to the laptop, use the bluetooth tool (pair the first time, then connect) and it switches on; use this tool to force it on or off. When he wants it on his PHONE (he says earphones mode on the phone, or he is talking from the phone app), call it with where phone: his Jarvis app opens a full screen hands free conversation."), parameters: { type: 'object', properties: { on: { type: 'boolean' }, where: { type: 'string', enum: ['laptop', 'phone'] } }, required: ['on'] } } },
   { type: 'function', function: { name: 'bluetooth', description: 'Laptop Bluetooth: list paired devices, power on/off, connect or disconnect a paired device (e.g. headphones, a speaker).', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'on', 'off', 'pair', 'connect', 'disconnect'] }, device: { type: 'string', description: 'name or MAC of a paired device (for pair: the name of a new device in pairing mode)' } }, required: ['action'] } } },
   { type: 'function', function: { name: 'ai_news', description: 'This week\'s AI news from the AI Search newsletter (aisearch.substack.com, the owner\'s favourite AI news source): headline and one-line detail per story. Use for "what\'s new in AI", "any AI news", "what did AI Search cover".', parameters: { type: 'object', properties: { count: { type: 'number', description: 'how many stories, default 8' } } } } },
-  { type: 'function', function: { name: 'make_chart', description: 'Draw a clean chart picture (line or bar) and show it to the owner: it appears under your reply on the laptop and phone, and in the answer card on his iPhone. Use it whenever he asks to see, chart, graph, plot or visualise numbers, or when a trend is easier seen than heard. Get the real numbers first with your other tools (logs, files, the call log, sensors); never invent or guess data. Always give a subtitle with the units and period, and set unit. It also opens big on the laptop screen by itself, so do not call laptop_screen_show for it. For interactive charts (hover, many points, comparisons) copy templates/chart.html in your workspace, change only its DATA block, make_file it and show it with kind web. Afterwards say one takeaway line under 140 characters that says the biggest number out loud; do not read every number out. While he is driving, skip the chart and just say the takeaway.', parameters: { type: 'object', properties: { title: { type: 'string', description: 'Short title, e.g. "Laptop temperature today"' }, type: { type: 'string', enum: ['line', 'bar'], description: 'line for values over time, bar for comparing items or days' }, labels: { type: 'array', items: { type: 'string' }, description: 'X axis labels in order, e.g. ["Mon","Tue"] or ["12a","1a"]. At most 200.' }, values: { type: 'array', items: { type: 'number' }, description: 'One number per label (one series)' }, series: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, values: { type: 'array', items: { type: 'number' } } } }, description: 'Instead of values: up to 3 named series, each with one number per label' }, unit: { type: 'string', description: 'Unit, e.g. "°C", "%", "calls", "$"' }, subtitle: { type: 'string', description: 'One short line under the title: what was measured and how often' }, takeaway: { type: 'string', description: 'The one line takeaway, shown under the live chart (say it out loud too)' } }, required: ['title', 'labels'] } } },
-  { type: 'function', function: { name: 'make_file', description: 'Make a file the owner can download from the Jarvis chat (phone and laptop): documents, reports, letters, cover letters, lists, plans, spreadsheets, trackers, notes, calendar invites, code. Use whenever they ask you to make, write up, export, draft or save something as a file or document.', parameters: { type: 'object', properties: { name: { type: 'string', description: 'File name with extension: .pdf, .docx, .xlsx, .csv, .md, .txt, .html, .json, .ics, or any code/text type (e.g. "Trip checklist.pdf")' }, content: { type: 'string', description: 'pdf, docx, html: write Markdown (# Title first, ## sections, **bold**, - bullets, 1. steps, | tables |). xlsx: CSV with a header row (numbers, $ amounts and % become real numbers). Anything else: the exact file text.' }, path: { type: 'string', description: 'Instead of content: share a file already in your workspace (e.g. inbox/... or something you wrote)' } }, required: ['name'] } } },
+  { type: 'function', function: { name: 'make_chart', description: 'Draw a clean chart picture (line or bar) and show it to the owner (one chart per answer unless he asks for more): it appears under your reply on the laptop and phone, and in the answer card on his iPhone. Use it whenever he asks to see, chart, graph, plot or visualise numbers, or when a trend is easier seen than heard. Get the real numbers first with your other tools (logs, files, the call log, sensors); never invent or guess data. Always give a subtitle with the units and period, and set unit. It also opens big on the laptop screen by itself, so do not call laptop_screen_show for it. For interactive charts (hover, many points, comparisons) copy templates/chart.html in your workspace, change only its DATA block, make_file it and show it with kind web. Afterwards say one takeaway line under 140 characters that says the biggest number out loud; do not read every number out. While he is driving, skip the chart and just say the takeaway.', parameters: { type: 'object', properties: { title: { type: 'string', description: 'Short title, e.g. "Laptop temperature today"' }, type: { type: 'string', enum: ['line', 'bar'], description: 'line for values over time, bar for comparing items or days' }, labels: { type: 'array', items: { type: 'string' }, description: 'X axis labels in order, e.g. ["Mon","Tue"] or ["12a","1a"]. At most 200.' }, values: { type: 'array', items: { type: 'number' }, description: 'One number per label (one series)' }, series: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, values: { type: 'array', items: { type: 'number' } } } }, description: 'Instead of values: up to 3 named series, each with one number per label' }, unit: { type: 'string', description: 'Unit, e.g. "°C", "%", "calls", "$"' }, subtitle: { type: 'string', description: 'One short line under the title: what was measured and how often' }, takeaway: { type: 'string', description: 'The one line takeaway, shown under the live chart (say it out loud too)' } }, required: ['title', 'labels'] } } },
+  { type: 'function', function: { name: 'make_file', description: 'Not for numbers a chart already shows: one visual per answer (make_chart or a file, not both) unless he asks for both. Make a file the owner can download from the Jarvis chat (phone and laptop): documents, reports, letters, cover letters, lists, plans, spreadsheets, trackers, notes, calendar invites, code. Use whenever they ask you to make, write up, export, draft or save something as a file or document.', parameters: { type: 'object', properties: { name: { type: 'string', description: 'File name with extension: .pdf, .docx, .xlsx, .csv, .md, .txt, .html, .json, .ics, or any code/text type (e.g. "Trip checklist.pdf")' }, content: { type: 'string', description: 'pdf, docx, html: write Markdown (# Title first, ## sections, **bold**, - bullets, 1. steps, | tables |). xlsx: CSV with a header row (numbers, $ amounts and % become real numbers). Anything else: the exact file text.' }, path: { type: 'string', description: 'Instead of content: share a file already in your workspace (e.g. inbox/... or something you wrote)' } }, required: ['name'] } } },
   { type: 'function', function: { name: 'sheet_open', description: 'Open a spreadsheet (Excel .xlsx or .xlsm, or CSV) on the Jarvis screen so the owner can see and scroll it, and get its layout: sheets, columns, sample rows. A spreadsheet the owner attaches opens by itself; use this to bring it back, or to open another one from the inbox or one you made.', parameters: { type: 'object', properties: { file: { type: 'string', description: 'File name or part of it, or a workspace path like inbox/... Leave empty for the spreadsheet that is already open.' } } } } },
   { type: 'function', function: { name: 'sheet_look', description: 'Read cells of the open spreadsheet. The screen scrolls to that range and frames it, so the owner sees exactly what you are reading. Returns the values with formulas in {braces}. It is also how you move around when asked in conversation: scroll down or up (read the next or previous 25 rows from what is in view), go to a row, jump to the end, switch tab (give sheet). Always read (or use sheet_query) before you state a number.', parameters: { type: 'object', properties: { range: { type: 'string', description: 'A1 style: "A1:F40", one cell "D7", a column "C:C", rows "12:30". Empty = the top of the sheet.' }, sheet: { type: 'string', description: 'Sheet name; empty = the sheet on the screen' }, note: { type: 'string', description: 'A few words shown on the screen while you read, e.g. "Checking the totals"' } } } } },
   { type: 'function', function: { name: 'sheet_point', description: 'Point at cells on the screen with glowing labelled highlights while you explain: the figure you are talking about, a mistake, the biggest value. Use it whenever you mention a specific cell or row. New pointers replace the old ones unless keep is true; an empty marks list clears them.', parameters: { type: 'object', properties: { marks: { type: 'array', description: 'Up to 12 pointers', items: { type: 'object', properties: { range: { type: 'string', description: 'Cell or range, e.g. "E7" or "B4:E4"' }, label: { type: 'string', description: '2 to 5 words shown beside it, e.g. "Highest spend"' }, color: { type: 'string', enum: ['cyan', 'amber', 'green', 'red', 'violet'] } }, required: ['range'] } }, sheet: { type: 'string' }, keep: { type: 'boolean', description: 'Keep the pointers already on the screen' } }, required: ['marks'] } } },
@@ -3434,7 +3527,7 @@ const OWN_OK = new Set(['youtube_find', 'ai_news', 'make_file', 'make_chart', 'r
 let ownTimeActive = false;
 const OWN_NO = ("Not during your own time: that reaches someone or changes something outside your notes. If it matters, save it with pocket_thought and ask " + OWNER + " when you next talk.");
 /* R2-06: lab turns (bench path B, lab ws or ask turns) never reach anyone. Read only tools run; every other tool is refused before it runs and recorded on the turn. */
-const LAB_OK = new Set(['notes_search', 'youtube_find', 'ai_news', 'reminder_list', 'laptop_status', 'internet_check', 'network_devices', 'helper_status', 'window_list', 'window_read', 'look_at_laptop_screen']);
+const LAB_OK = new Set(['notes_search', 'market_data', 'youtube_find', 'ai_news', 'reminder_list', 'laptop_status', 'internet_check', 'network_devices', 'helper_status', 'window_list', 'window_read', 'look_at_laptop_screen']);
 const LAB_NO = 'Not run: that tool is switched off right now, so nothing was sent, said, shown, moved or set. Reply in words only.';
 /* R3-07: screen tools on lab turns are a dry run. Nothing reaches the real screen, the chat or the phone; the turn records WOULD_SHOW <kind> so the bench can grade the screen answer. */
 const LAB_SHOW = new Set(['make_chart', 'make_file', 'laptop_screen_show', 'window_open', 'laptop_screen_fullscreen', 'laptop_screen_close']);
@@ -3485,6 +3578,7 @@ async function runTool(name, argStr, ctx) {
     if (name === 'wake_pc') return await wakePc(a.which);
     if (name === 'make_file') return await makeFile(a, ctx);
     if (name === 'make_chart') return await makeChart(a, ctx);
+    if (name === 'market_data') return await marketData(a, ctx, makeChart); /* p239 */
     if (name.startsWith('sheet_')) return await sheetTool(name, a, ctx);
     if (name === 'ai_news') { const r = await fetchAiNews(Math.min(20, Math.max(1, Number(a.count) || 8))); return `AI Search newsletter, ${r.date}: "${r.title}" (${r.link})\n` + r.stories.map((x, i) => `${i + 1}. ${x.headline} ${x.detail}`.trim()).join('\n'); }
     if (name === 'laptop_status') return deviceSummary(await DEV.snapshotState());
@@ -3506,6 +3600,7 @@ async function runTool(name, argStr, ctx) {
     if (name === 'camera_control') return cameraControl(a);
     if (name === 'promise') return promiseTool(a);
     if (name === 'live_dashboard') return dashboard(a.which); /* p232: 'dashboard' clashed with an OpenClaw built-in tool and broke every brain turn */
+    if ((name === 'make_chart' || name === 'make_file') && phoneEarOn()) { awayMade.push({ at: Date.now(), what: String(a.title || a.name || name).slice(0, 80) }); while (awayMade.length > 6) awayMade.shift(); } /* p236 */
     if (name === 'scan') return scanThing(a);
     if (name === 'keyboard_mouse') return kbMouse(a);
     if (name === 'reminder_set') {
@@ -3656,12 +3751,93 @@ var wakeL = null; const wakeStats = { day: '', hits: 0, empty: 0 };
 // ---- ears: voice check and household sounds on the same mic stream (ears.js, all local) ----
 const EARS = (() => { try { return require('./ears.js'); } catch (e) { console.log('ears unavailable:', e.message); return null; } })();
 let ears = null, lastOwnerVoiceAt = 0, lastOtherVoiceAt = 0, lastHeard = null;
+// ---- p233: company mode. People are over and talking with each other: answer only what is clearly for Jarvis, never let a
+// guest's voice cut him off, start nothing on his own. Room lines live in memory for 3 minutes only, never logged or saved. ----
+let companyUntil = 0, companyLogged = false, companyOffUntil = 0; const voiceSeen = [], roomLines = [];
+const BOARDROOM_ON = /\bboard ?room protocol\b|^\W*(?:(?:hey |ok |okay )?jarvis\W*)?(?:go |engage |start |activate )?(?:the )?board ?room(?: mode)?\W*$/i, BOARDROOM_OFF = /\b(meeting(?:'s| is)? adjourned|board ?room( protocol)? (off|over|done|end(ed)?)|end (the )?board ?room( protocol)?|stand down)\b/i; /* p234 */
+function inCompany() { const now = Date.now(); if (settings.companyMode === false || now < companyOffUntil) return false;
+  return now < companyUntil || voiceSeen.filter(x => x.v === 'other' && now - x.at < 3 * 60e3).length >= 2 || !!(roomNow && roomNow.others && now - roomNow.at < 10 * 60e3); } /* p239: two other voices, not one */
+function companyMark(why, mins) { if (settings.companyMode === false || Date.now() < companyOffUntil) return; const was = inCompany(); companyUntil = Math.max(companyUntil, Date.now() + (mins || 10) * 60e3); if (!was) { companyLogged = true; console.log('Boardroom Protocol: engaged (' + why + ')'); try { broadcast({ type: 'company', on: true }); } catch (_) {} } }
+function roomLine(text) { const now = Date.now(); roomLines.push({ at: now, text: String(text || '').replace(/\s+/g, ' ').slice(0, 200) }); while (roomLines.length && (roomLines.length > 8 || now - roomLines[0].at > 3 * 60e3)) roomLines.shift(); }
+function voiceMix(v) { const now = Date.now(); voiceSeen.push({ at: now, v }); while (voiceSeen.length && now - voiceSeen[0].at > 3 * 60e3) voiceSeen.shift();
+  const uns = voiceSeen.filter(x => x.v === 'unsure').length; if (uns >= 4 && uns >= 0.4 * voiceSeen.length) companyMark('a second voice keeps coming up'); }
+// ---- p236: protocols. Strictest first: Radio Silence > Boardroom > Player One > Popcorn > Autopilot. ----
+const PROTO_NAME = { radio: 'Radio Silence', boardroom: 'Boardroom Protocol', player: 'Player One', popcorn: 'Popcorn', autopilot: 'Autopilot' };
+let protoManual = null, protoCur = '', protoSince = 0, radioUntil = 0, popUntil = 0; const protoOff = {}, popHits = [], callBuf = [], awayMade = [];
+function protoAuto(n) { const now = Date.now(); if (now < (protoOff[n] || 0)) return false;
+  if (n === 'radio') { if (roomNow && roomNow.activity === 'call' && now - roomNow.at < 4 * 60e3 && (roomNow.src !== 'watch' || roomNow.talking === 'phone' || roomNow.talking === 'none') && now - Math.max(lastTurnAt || 0, jarvisSpokeAt || 0) > 90e3) radioUntil = Math.max(radioUntil, roomNow.at + 4 * 60e3); return now < radioUntil; } /* p237: talking to Jarvis is not a call */
+  if (n === 'boardroom') return inCompany();
+  if (n === 'player') return !!(roomNow && roomNow.activity === 'gaming' && now - roomNow.at < 12 * 60e3);
+  if (n === 'popcorn') return now < popUntil || videoPlays();
+  if (n === 'autopilot') return phoneEarOn();
+  return false; }
+const PROTO_ASK = ['radio', 'player', 'popcorn']; let protoOffer = null; const protoYes = {}, protoNo = {}; /* p237 */
+function protoAsks(n) { return PROTO_ASK.includes(n) && settings.protoAsk !== false && !((settings.protoAlways || {})[n]); }
+function activeProtocol() { if (settings.protocols === false) return ''; const now = Date.now();
+  if (protoManual && now < protoManual.until && !(now < (protoOff[protoManual.name] || 0))) return protoManual.name;
+  for (const n of ['radio', 'boardroom', 'player', 'popcorn', 'autopilot']) { if (!protoAuto(n)) { protoYes[n] = false; continue; } if (!protoAsks(n) || protoYes[n]) return n; } return ''; }
+const PROTO_ASK_LINES = { /* p238: the butler asks, with what he noticed */
+  radio: ['Sir, you appear to be on a call. Shall I activate the Radio Silence protocol? I will keep quiet and take notes.', 'Looks like a call, sir. Radio Silence protocol? Not a word from me until you are done.'],
+  player: ['Sir, would you like me to activate the Player One protocol? Seems like you are deep into a game.', 'You look locked in, sir. Shall I engage the Player One protocol and stay out of your way?', 'Game face detected, sir. Player One protocol?'],
+  popcorn: ['Sir, looks like you are watching something. Shall I activate the Popcorn protocol and keep quiet till it is over?', 'Something good on, sir? Popcorn protocol?'] };
+const PROTO_ASK_LINE = new Proxy({}, { get: (_, n) => { const a = PROTO_ASK_LINES[n] || ['Shall I activate a protocol, sir?']; return a[Math.floor(Math.random() * a.length)]; } });
+function protoOfferCheck() { /* p237: something looks like a protocol: ask once */
+  if (settings.protocols === false || protoOffer) return; const now = Date.now(), cur = activeProtocol();
+  for (const n of PROTO_ASK) { if (!protoAsks(n) || protoYes[n] || now < (protoNo[n] || 0) || now < (protoOff[n] || 0) || !protoAuto(n) || cur === n) continue;
+    if (cur && ['radio', 'boardroom'].includes(cur)) return; /* a stricter one is on */
+    protoOffer = { name: n, at: now }; const line = PROTO_ASK_LINE[n]; console.log('protocol offer: ' + PROTO_NAME[n]);
+    broadcast({ type: 'proto_offer', name: n, label: PROTO_NAME[n], text: line }); remember('jarvis', line, 'protocol · ' + clock()); broadcast({ type: 'reply', text: line, meta: 'protocol · ' + clock() });
+    const speakIt = n !== 'radio' && !busy && curState === 'idle' && presence.home !== false && !inQuietHours() && !isSilent() && !phoneEarOn() && quietToSpeak();
+    if (n === 'radio' || !speakIt) pushAll({ title: 'Jarvis', body: line + ' Say yes, or tap it on the screen.', tag: 'proto-' + n, url: '/?tab=chat', urgent: false });
+    if (speakIt) { (async () => { busy = true; const ctx = { cancelled: false, player: null, agent: null, abort: null, initiative: true }; activeCtx = ctx;
+      try { setStatus('speaking'); const sp = new Speaker(null, { speak: true, playHere: false, voice: settings.voice }, ctx); sp.push(line); sp.end(); await sp.done; } catch (_) {} finally { busy = false; activeCtx = null; setStatus('idle'); }
+      listenForAnswer(line, 1); })().catch(() => {}); }
+    return; } }
+setInterval(() => { if (protoOffer && Date.now() - protoOffer.at > 3 * 60e3) { protoNo[protoOffer.name] = Date.now() + 30 * 60e3; console.log('protocol offer: no answer, ' + PROTO_NAME[protoOffer.name] + ' waits 30 min'); broadcast({ type: 'proto_offer', name: '' }); protoOffer = null; } protoOfferCheck(); }, 15000).unref();
+function protoAnswer(yes, always) { if (!protoOffer) return ''; const n = protoOffer.name; protoOffer = null; broadcast({ type: 'proto_offer', name: '' });
+  if (!yes) { protoNo[n] = Date.now() + 2 * 3600e3; console.log('protocol offer: ' + PROTO_NAME[n] + ' declined'); return 'Very well, sir.'; }
+  protoYes[n] = true; if (n === 'radio') radioSeen(); if (always) setSettings({ protoAlways: Object.assign({}, settings.protoAlways || {}, { [n]: true }) });
+  console.log('protocol offer: ' + PROTO_NAME[n] + ' accepted' + (always ? ', automatic from now on' : ''));
+  return always ? PROTO_NAME[n] + ' protocol engaged, sir. I will handle it myself from now on.' : PROTO_NAME[n] + ' protocol engaged, sir.'; }
+function protoAnswerQuick(text) { if (!protoOffer || Date.now() - protoOffer.at > 3 * 60e3) return ''; const t = String(text || '').trim().toLowerCase(); if (t.split(/\s+/).length > 7) return '';
+  const always = /\b(always|every time|from now on|automatic(ally)?|by yourself)\b/.test(t);
+  if (/^\W*(?:jarvis\W*)?(yes|yeah|yep|yup|sure|ok(ay)?|do it|go ahead|please|haan|ha)\b/.test(t) || always) return protoAnswer(true, always);
+  if (/^\W*(?:jarvis\W*)?(no|nah|nope|not now|don'?t|nahi|na)\b/.test(t)) return protoAnswer(false);
+  return ''; }
+function radioSeen() { radioUntil = Math.max(radioUntil, Date.now() + 4 * 60e3); }
+function popSeen() { const now = Date.now(); popHits.push(now); while (popHits.length && now - popHits[0] > 3 * 60e3) popHits.shift(); if (popHits.length >= 2) popUntil = Math.max(popUntil, now + 5 * 60e3); }
+function protoNote(ctx) { const p = activeProtocol(); if (!p || (ctx && (ctx.test || ctx.initiative))) return '';
+  if (p === 'player') return ("(Player One is engaged: " + OWNER + " is gaming. One short line, no question back, nothing on the screen unless he asks.)");
+  if (p === 'popcorn') return ("(Popcorn is engaged: " + OWNER + " is watching something. Keep it short and do not talk over it.)");
+  if (p === 'boardroom') return ("(Boardroom Protocol is engaged: " + OWNER + " has people over. Answer only what was asked of you, short.)");
+  if (p === 'autopilot') return ("(Autopilot is engaged: " + OWNER + " is out with his phone earphones. Spoken words only, short, nothing that needs a screen; if he wants something visual, make it and say you will put it up when he is home.)");
+  return ''; }
+async function callFollowup() { /* Radio Silence ended: what he committed to on the call, then the notes are wiped */
+  const buf = callBuf.splice(0); if (buf.map(x => x.text).join(' ').split(/\s+/).length < 12) return;
+  const heard = buf.map(x => `- ${x.who === 'owner' ? (OWNER) : 'someone'}: ${x.text}`).join('\n').slice(-6000);
+  const q = `${OWNER} just finished a phone call in his room. The room mic heard this (mostly his side, may contain mishearings):\n${heard}\n\nList only what ${OWNER} himself committed to or must not forget: tasks, times, dates, things to send, people to call back. Never record the other person's personal details. Reply with JSON only: {"line": "one short natural spoken sentence offering help with the most useful item, or empty if there is nothing", "promises": [{"text": "what he will do", "due": "YYYY-MM-DDTHH:MM local or empty"}]}. No dashes.`;
+  let o = null; try { const raw = String((await dsQuick([{ role: 'user', content: q }], 300, 20000)).text || ''), m = /\{[\s\S]*\}/.exec(raw); o = JSON.parse(m ? m[0] : raw); } catch (_) { console.log('Radio Silence: could not read the call notes'); return; }
+  const pr = (Array.isArray(o.promises) ? o.promises : []).filter(x => x && x.text).slice(0, 4);
+  for (const x of pr) { try { await promiseTool({ action: 'add', text: String(x.text), due: x.due || '' }); } catch (_) {} }
+  if (pr.length) try { fs.appendFileSync(path.join(WORKSPACE, 'memory', localDay(Date.now()) + '.md'), `FACT: after a call at ${clock()}, ${OWNER} committed to: ${pr.map(x => x.text).join('; ')}\n`); } catch (_) {}
+  const line = noDashes(String(o.line || '')).trim().slice(0, 220); console.log(`Radio Silence: after the call, ${pr.length} commitment(s)${line ? ', one line' : ''}`); if (!line) return;
+  if (presence.home !== false && !busy && curState === 'idle' && !inQuietHours() && !isSilent() && camState.people) await coachSay(line, 'aftercall');
+  else { remember('jarvis', line, 'after the call · ' + clock()); broadcast({ type: 'reply', text: line, meta: 'after the call · ' + clock() }); pushAll({ title: 'Jarvis', body: line, tag: 'aftercall', url: '/?tab=chat', urgent: false }); } }
+function protoAfter(n, since) { const min = Math.round((Date.now() - since) / 60000);
+  if (n === 'radio') callFollowup().catch(() => {});
+  else if (n === 'player' && min >= 20) mindEvent(`his gaming session just ended after about ${min} minutes`);
+  else if (n === 'popcorn' && min >= 10) mindEvent(`he just finished watching something${screen && screen.title ? ' (' + String(screen.title).slice(0, 80) + ')' : ''}`);
+  else if (n === 'boardroom' && min >= 10) mindEvent('his friends seem to have left; the room is his again'); }
+setInterval(() => { const p = activeProtocol(); if (p === protoCur) return; const was = protoCur, since = protoSince; protoCur = p; protoSince = Date.now();
+  if (was && was !== 'boardroom') console.log(PROTO_NAME[was] + ': stood down'); if (p && p !== 'boardroom') console.log(PROTO_NAME[p] + ': engaged');
+  try { broadcast({ type: 'protocol', name: p ? PROTO_NAME[p] : '' }); } catch (_) {} if (was) protoAfter(was, since); }, 5000).unref();
+setInterval(() => { const c = inCompany(); if (c !== companyLogged) { companyLogged = c; console.log('Boardroom Protocol: ' + (c ? 'engaged' : 'stood down')); try { broadcast({ type: 'company', on: c }); } catch (_) {} } }, 15000).unref();
 const HEARD_LOG = path.join(os.homedir(), 'jarvis-lab', 'heard.jsonl');
 function earsOn(L) {
   if (!EARS || settings.ears === false) return;
   try { if (!EARS.available()) { console.log('ears: models missing'); return; } } catch (_) { return; }
   if (!ears) { try { ears = new EARS.Ears(); } catch (e) { console.log('ears failed to start:', e.message); return; }
-    ears.on('voice', v => { const now = Date.now(); if (settings.earsDebug !== false && v.score != null) console.log(`ears: voice ${v.score.toFixed(2)} ${v.verdict} ${v.secs}s`); if (v.verdict === 'owner') { if (now - lastOwnerVoiceAt > 10 * 60e3) console.log(("ears: heard " + OWNER)); lastOwnerVoiceAt = now; } else if (v.verdict === 'other') { if (now - lastOtherVoiceAt > 10 * 60e3) console.log(("ears: heard a voice that is not " + OWNER)); lastOtherVoiceAt = now; } });
+    ears.on('voice', v => { const now = Date.now(); if (settings.earsDebug !== false && v.score != null) console.log(`ears: voice ${v.score.toFixed(2)} ${v.verdict} ${v.secs}s`); if (v.verdict === 'owner') { if (now - lastOwnerVoiceAt > 10 * 60e3) console.log(("ears: heard " + OWNER)); lastOwnerVoiceAt = now; } else if (v.verdict === 'other') { if (now - lastOtherVoiceAt > 10 * 60e3) console.log(("ears: heard a voice that is not " + OWNER)); lastOtherVoiceAt = now; } if (v.verdict === 'owner' || v.verdict === 'other' || v.verdict === 'unsure') voiceMix(v.verdict); });
     ears.on('sound', s => heardSound(s).catch(e => console.log('ears sound failed:', e.message)));
     ears.on('error', e => console.log('ears:', e.message));
     console.log('ears: listening (voice check, household sounds)'); }
@@ -3737,7 +3913,7 @@ const SFX_DIR = path.join(dir, 'sfx');
 const SFX = makeSfx({ readManifest: () => fs.readFileSync(path.join(SFX_DIR, 'manifest.json'), 'utf8'), file: f => path.join(SFX_DIR, path.basename(f)),
   settings: () => settings, quiet: () => inQuietHours(), speaking: () => curState === 'speaking', now: () => Date.now(), later: (f, ms) => setTimeout(f, ms).unref(),
   dry: () => process.env.JW_SFX_DRYRUN === '1' || settings.sfxDryRun === true, spawn, log: m => console.log(m) });
-function sfx(name, opts) { try { return SFX.play(name, opts); } catch (e) { console.log('sfx failed: ' + e.message); return 'failed'; } }
+function sfx(name, opts) { if (activeProtocol() === 'radio') return 'radio'; /* p236: no sounds on a call */ try { return SFX.play(name, opts); } catch (e) { console.log('sfx failed: ' + e.message); return 'failed'; } }
 function sfxHome(name, why, opts) { if (presence.home === false || settings.away) return 'away'; return sfx(name, Object.assign({ why }, opts || {})); } // nobody to hear it
 // ---- p158: the recap after silent mode: where we left off, and what landed while he was away ----
 async function dsQuick(messages, maxTokens, ms) { // p160: a small direct DeepSeek Flash call: no agent session, no tools, no thinking
@@ -3830,6 +4006,7 @@ function updateWake() {
         if (c && ((settings.bargeIn !== false && curState === 'speaking' && k !== 'follow-up') || (k === 'CLAP' && here))) { c.cancelled = true; try { if (c.player) c.player.kill('SIGTERM'); if (c.agent) c.agent.kill('SIGTERM'); if (c.abort) c.abort.abort(); } catch (_) {} console.log('wake word: interrupted Jarvis' + (curState !== 'speaking' ? ' (while ' + curState + ')' : '')); }
         else { if (L.engine) L.engine.cancel(); return; }
       }
+      if (k === 'CLAP' && activeProtocol() === 'radio') { protoOff.radio = Date.now() + 10 * 60e3; radioUntil = 0; if (protoManual && protoManual.name === 'radio') protoManual = null; console.log('Radio Silence: ended by a clap'); } /* p236 */
       console.log('wake word: ' + k); if (k !== 'follow-up' && k !== 'remote') wakeStat('hits'); wakeSnap = { at: Date.now(), p: grabSnap() }; if (!busy) roomLook(wakeSnap.p); sfxWake(k); lastPresence = Date.now(); setStatus('listening'); broadcast({ type: 'wake', keyword: k }); });
     L.on('speech', k => { // p181 + p183: in earphones mode his voice (and only his voice) cuts Jarvis off
       if (!(earActive || thinkOpen()) || k !== 'open' || !busy || !activeCtx) return; const c0 = activeCtx; /* p209: also while he thinks */ if (c0.phone || c0.brief || c0.sms || c0.test) return;
@@ -3844,7 +4021,7 @@ function updateWake() {
           if (ears && ears.tagger) { const st = ears.tagger.createStream(); st.acceptWaveform({ sampleRate: 16000, samples: buf }); const ev = ears.tagger.compute(st), P = re => ev.filter(x => re.test(x.name)).reduce((m, x) => Math.max(m, x.prob), 0);
             sp = P(/^(Speech|Conversation|Male speech, man speaking|Female speech, woman speaking|Narration, monologue)$/); nz = P(/^(Wind|Wind noise \(microphone\)|Rustle|Crowd|Chatter|Hubbub, speech noise, speech babble|Traffic noise, roadway noise|Vehicle|Rain|Music|Television|Radio|Applause)$/); }
           why = `voice ${sc == null ? '?' : sc.toFixed(2)} ${v}, speech ${sp.toFixed(2)}, noise ${nz.toFixed(2)}`;
-          ok = sp >= 0.4 && nz < sp && (v === 'owner' || (v !== 'other' && sc != null && sc >= 0.45) || (sc == null && sp >= 0.7));
+          ok = sp >= 0.4 && nz < sp && (v === 'owner' || (!inCompany() && ((v !== 'other' && sc != null && sc >= 0.45) || (sc == null && sp >= 0.7)))); /* p233: with company only his own voice cuts in */
         } catch (_) { /* no ears */ }
         if (ok) { c0.cancelled = true; if (!earActive) { c0.thinkCut = true; thinkCutAt = Date.now(); } try { if (c0.player) c0.player.kill('SIGTERM'); if (c0.agent) c0.agent.kill('SIGTERM'); if (c0.abort) c0.abort.abort(); } catch (_) {} console.log(("wake word: interrupted Jarvis (earphones: " + OWNER + " talked over him; ") + why + ')'); }
         else if (++tries < 4) setTimeout(check, 350); else console.log('earphones: ignored a sound while Jarvis talked (' + why + ')');
@@ -3925,7 +4102,7 @@ let INTERNAL = ''; try { INTERNAL = fs.readFileSync(INTERNAL_FILE, 'utf8').trim(
 if (!INTERNAL) { INTERNAL = crypto.randomBytes(24).toString('hex'); try { fs.writeFileSync(INTERNAL_FILE, INTERNAL, { mode: 0o600 }); } catch (_) { /* ignore */ } }
 const MCP_TOOLS = new Set(['clap_test', 'silent_mode', 'rest_mode', 'claude_prompt', 'window_open', 'window_control', 'window_list', 'window_read', 'window_type', 'browser_look', 'browser_act', 'browser_go', 'laptop_screen_show', 'laptop_screen_close', 'laptop_screen_fullscreen', 'youtube_find', 'laptop_volume', 'camera_live', 'camera_turn', 'away_mode', 'jarvis_personality', 'phone_call', 'send_to_phone', 'phone_chat_settings', 'pocket_thought', 'own_time_later', 'wish_add', 'send_text', 'ask_claude', 'advice_decision', 'start_helper', 'helper_status',
   'reminder_set', 'reminder_list', 'reminder_cancel', 'coach', 'music_audio', 'camera_control', 'promise', 'live_dashboard', 'scan', 'keyboard_mouse', 'calendar', 'notes_search', 'laptop_status', 'laptop_brightness', 'keyboard_light', 'media_control', 'internet_check',
-  'network_devices', 'laptop_notify', 'bluetooth', 'earphones_mode', 'wake_pc', 'ai_news', 'make_file', 'make_chart', 'sheet_open', 'sheet_look', 'sheet_point', 'sheet_query', 'sheet_edit', 'sheet_save']);
+  'network_devices', 'laptop_notify', 'bluetooth', 'earphones_mode', 'wake_pc', 'ai_news', 'make_file', 'make_chart', 'sheet_open', 'sheet_look', 'sheet_point', 'sheet_query', 'sheet_edit', 'sheet_save', 'market_data']);
 const SAY_TOOL = { name: 'jarvis_say', description: 'Say something out loud through the Jarvis speaker on the laptop (in Jarvis\'s voice). Stays silent during quiet hours unless urgent is true.', parameters: { type: 'object', properties: { text: { type: 'string' }, urgent: { type: 'boolean' } }, required: ['text'] } };
 function internalOk(req) {
   const ra = String(req.socket.remoteAddress || '');
@@ -4190,7 +4367,10 @@ class Speaker {
   poke() { if (this.wake) { const w = this.wake; this.wake = null; w(); } }
   push(delta) { this.buf += delta; this.cut(false); }
   ack(a) { if (a) { this.jobs.push({ pre: true, audio: Promise.resolve(a) }); this.poke(); } }
-  end() { this.cut(true); this.ended = true; this.poke(); }
+  end() { this.cut(true);
+    if (this.capped && /[A-Za-z]/.test(this.overflow || '')) { moreLater = { text: this.overflow.trim(), at: Date.now() }; console.log(`speaker: capped at ${this.chars} chars, ${this.overflow.length} kept for "more"`);
+      if (!/more\?\s*$/i.test(this.lastSaid || '')) { const job = { text: 'Want more?', gestures: [], orbG: null, audio: this.remote ? remoteTTS('Want more?', this.opts.voice).catch(e => ({ err: e })) : null }; this.real++; this.jobs.push(job); } }
+    this.ended = true; this.poke(); }
   cut(final) {
     for (;;) {
       // first chunk as soon as there is one sentence (fast start); later chunks bigger (smoother delivery, fewer requests)
@@ -4212,7 +4392,11 @@ class Speaker {
     if (gestures.length) console.log(`gesture tag: ${gestures.join(',')} (room speaker ${this.opts.speak ? 'on' : 'off'}, phone audio ${this.opts.playHere ? 'on' : 'off'})`);
     let t = cleanForSpeech(String(raw).replace(BRACE_CUE, '[$1]'), this.remote);
     if (!/[A-Za-z0-9]/.test(stripTags(t))) return;
-    if (this.chars + t.length > MAX_SPOKEN_CHARS) t = t.slice(0, MAX_SPOKEN_CHARS - this.chars).replace(/[^.!?]*$/, '') + ' The rest is on screen.';
+    if (this.capped) { this.overflow = (this.overflow || '') + ' ' + t; return; } /* p240: past the cap, keep it for "more" */
+    const cap = this.ctx && this.ctx.deep ? MAX_SPOKEN_CHARS : Math.max(120, Number(settings.spokenCap) || 280);
+    if (this.chars + t.length > cap && this.real > 0) { this.capped = true; this.overflow = t; return; }
+    if (this.chars + t.length > cap) { const cut = t.slice(0, cap - this.chars).replace(/[^.!?]*$/, ''); if (cut.length > 40) { this.capped = true; this.overflow = t.slice(cut.length); t = cut; } }
+    this.lastSaid = t;
     this.chars += t.length;
     if (/^\W*nothing\W*$/i.test(stripTags(t).trim())) { console.log('speaker: dropped a NOTHING line'); return; } /* p210 */
     const job = { text: t, gestures, orbG, audio: this.remote ? remoteTTS(t, this.opts.voice).catch(e => ({ err: e })) : null };
@@ -4532,6 +4716,13 @@ function energyNote(d) { // p180: the owner 2026-11-24: "same vibe still, low en
   return '(Energy right now: MEDIUM. Normal energy, relaxed.)';
 }
 const LEAVE_RE = /\b(leaving|heading out|head out|running late|gotta go|got to go)\b/i, DRIVE_RE = /\b(driving|in the car|quick(?:ly)?|in a (?:rush|hurry))\b/i, NUM_RE = /\b(revenue|price|how much|compare|side by side|vs|numbers?)\b/i, /* R3-02, R3-04 */ DEEP_RE = /\b(explain|go deep|deep dive|in detail|tell me more|elaborate|break (?:it|this|that) down|walk me through)\b/i, BED_RE = /\b(good ?night|gn|heading to bed|going to bed|off to bed)\b/i;
+let moreLater = null; /* p240: the unsaid rest of the last spoken reply */
+function moreQuick(text) { const t = String(text || '').trim().toLowerCase(); if (!moreLater || Date.now() - moreLater.at > 5 * 60e3 || t.split(/\s+/).length > 6) return '';
+  if (!/^\W*(?:jarvis\W*)?(yes|yeah|yep|sure|ok(ay)?|more|go on|go ahead|tell me more|keep going|continue|and\??$|the rest|want more|haan)\b/.test(t)) return '';
+  const all = moreLater.text, cap = Math.max(100, (Number(settings.spokenCap) || 280) - 30); let part = all;
+  if (all.length > cap + 40) { part = all.slice(0, cap).replace(/[^.!?]*$/, ''); if (part.length < 60) part = all.slice(0, cap); }
+  const rest = all.slice(part.length).trim(); moreLater = rest ? { text: rest, at: Date.now() } : null;
+  return part.trim() + (rest ? ' Want more?' : ''); }
 function shapeNote(text, spoken) { /* R1-04: shape of a spoken reply; typed chat and files keep their length */
   if (!spoken) return '';
   const t = String(text || '');
@@ -4540,7 +4731,7 @@ function shapeNote(text, spoken) { /* R1-04: shape of a spoken reply; typed chat
   if (DRIVE_RE.test(t)) return '(He is driving or in a rush: one short spoken line, no clock time unless he asked for it, nothing to read on screen.) ';
   if (NUM_RE.test(t) && !DEEP_RE.test(t)) return '(Numbers: 3 or more go on the screen with make_chart. Then say only one takeaway line under 140 characters that says the biggest number out loud.) '; /* R3-04 */
   if (DEEP_RE.test(t)) return '(He asked for depth: longer is fine, but 3 or more numbers still go on the screen with make_chart, plus one takeaway line under 140 characters that says the biggest number out loud.) ';
-  return '(Spoken: about 220 characters at most. 3 or more numbers go on the screen with make_chart, then one takeaway line under 140 characters that says the biggest number out loud. Clock times as digits, like 5:45.) ';
+  return '(Spoken: answer the exact question first, in one or two short sentences, about 200 characters. No warm up, no recap, no padding. If there is genuinely more worth saying, stop there; he can ask for more.) (Spoken: about 220 characters at most. 3 or more numbers go on the screen with make_chart, then one takeaway line under 140 characters that says the biggest number out loud. Clock times as digits, like 5:45.) ';
 }
 function silentCmd(text) { // "go to sleep", "silent mode", "be quiet", "stop listening", and "go to sleep, I'll look at it later"
   const t = String(text || '').trim(), n = t.split(/\s+/).length, head = t.split(/[,.;!?](?:\s|$)/)[0]; if (!t) return false;
@@ -4717,6 +4908,9 @@ setInterval(() => { // p167: sleep by himself after 2.5 quiet hours (never in aw
 const DONT_INTERRUPT_RE = /\b((don'?t|do not|dont|stop|quit) (interrupt|interrupting|disturb|disturbing|bother|bothering)( me)?|leave me alone)\b/i; /* R1-03 */
 function holdOffTalk(now) { /* R1-03: reasons to start nothing on his own */
   if (now < (Number(settings.engageOffUntil) || 0)) return 'he asked not to be interrupted';
+  if (inCompany()) return 'he has people over'; /* p233 */
+  if (protoOffer && protoOffer.name === 'radio') return 'he may be on a call'; /* p237 */
+  { const p = activeProtocol(); if (p === 'radio') return 'he is on a call'; if (p === 'popcorn') return 'he is watching something'; if (p === 'player') return 'he is gaming'; } /* p236 */
   if (roomNow && roomNow.activity === 'gaming' && now - roomNow.at < 30 * 60e3 && now - lastTurnAt > 120e3) return 'he is gaming';
   return ''; }
 let engageAt = 0, engageBusy = false, engageIgnored = 0, engageCounted = true, lastEngageAt = 0, engageAngle = '', engageSeen = '';
@@ -4832,10 +5026,11 @@ function lastDream() { // the newest dream diary entry (DREAMS.md, written aroun
 }
 // ---- eyes: the room in words (DeepSeek Flash vision in its own small daily session) ----
 let roomNow = null, eyesP = null; // roomNow: { text, activity, at, img }
-const ACTIVITIES = ['gaming', 'working', 'call', 'relaxing', 'eating', 'sleeping', 'away', 'other'];
-const EYES_ASK = ("You are the eyes of Jarvis, a home assistant. Describe in one short line what this room camera picture shows right now: whether " + OWNER + " (the owner) seems to be there, what he is doing, and anything notable (someone else, a game or video on a screen, headphones, food). Never name or recognise anyone. Then on a second line write exactly ACTIVITY: and one word from gaming, working, call, relaxing, eating, sleeping, away, other.");
+const ACTIVITIES = ['gaming', 'working', 'call', 'watching', 'phone', 'talking', 'cooking', 'cleaning', 'relaxing', 'eating', 'sleeping', 'away', 'other']; /* p237: more labels, fewer others */
+const ACT_RULES = ' Activities: gaming (playing a game), working (at the desk on the computer, typing or reading work), call (ONLY a phone held to his ear, earbuds plus clearly talking to someone who is not in the room, or a video call with a face on screen; talking toward the camera or the laptop is talking to the assistant, so it is talking, never call), watching (a video or TV, not gaming), phone (looking at or scrolling his phone), talking (talking to someone in the room or to the assistant), cooking, cleaning, relaxing, eating, sleeping, away (nobody there), other (only if none fit).';
+const EYES_ASK = ("You are the eyes of Jarvis, a home assistant. Describe in one short line what this room camera picture shows right now: whether " + OWNER + " (the owner) seems to be there, what he is doing, and anything notable (someone else, a game or video on a screen, headphones, food). Never name or recognise anyone. Then on a second line write exactly ACTIVITY: and one word from gaming, working, call, watching, phone, talking, cooking, cleaning, relaxing, eating, sleeping, away, other.") + ACT_RULES;
 // ---- p206: smart watching. MiMo v2.6 Flash sees (and, when someone talks, hears) 10 s clips when something changes ----
-const WATCH_ASK = ("You are the eyes and ears of Jarvis, a home assistant in " + OWNER + "'s room. This is a 10 second clip from the room camera. " + OWNER + " is the owner. Reply with JSON only: {\"present\": true or false (is " + OWNER + " there), \"activity\": \"gaming|working|call|relaxing|eating|sleeping|away|other\", \"others\": true or false (anyone else there), \"talking\": \"none|to_people_in_room|voice_chat|phone|to_assistant\", \"intensity\": \"calm|busy|intense\", \"good_moment_to_talk\": true or false (would a short unprompted remark from the assistant be welcome right now), \"line\": \"one short line of what is happening\"}");
+const WATCH_ASK = ("You are the eyes and ears of Jarvis, a home assistant in " + OWNER + "'s room. This is a 10 second clip from the room camera. " + OWNER + " is the owner. Reply with JSON only: {\"present\": true or false (is " + OWNER + " there), \"activity\": \"gaming|working|call|watching|phone|talking|cooking|cleaning|relaxing|eating|sleeping|away|other\", \"others\": true or false (anyone else there), \"talking\": \"none|to_people_in_room|voice_chat|phone|to_assistant\", \"intensity\": \"calm|busy|intense\", \"good_moment_to_talk\": true or false (would a short unprompted remark from the assistant be welcome right now), \"line\": \"one short line of what is happening\"}") + ACT_RULES;
 const watchDay = { d: '', n: 0 }; let watchP = null, watchAt = 0;
 function watchAllowed() { const d = new Date().toISOString().slice(0, 10); if (watchDay.d !== d) { watchDay.d = d; watchDay.n = 0; }
   return settings.watch !== false && CAM.configured() && !inQuietHours() && !isSilent() && !(rest.on && rest.deaf) && !settings.away && !phoneEarOn() && watchDay.n < 500; }
@@ -4860,21 +5055,30 @@ function perceive(why) {
       try { fs.appendFileSync(path.join(dir, '.room-timeline.jsonl'), JSON.stringify({ at: new Date().toISOString(), why, activity, present: roomNow.present, others: roomNow.others, talking: roomNow.talking, intensity: roomNow.intensity, good: roomNow.good, line, sound }) + '\n', { mode: 0o600 }); } catch (_) {}
       console.log(`watch: ${activity}${roomNow.others ? ' +others' : ''}, ${roomNow.talking}, ${roomNow.intensity}${roomNow.good ? '' : ', not a good moment'} (${why}, ${sound ? 'video+sound' : 'video'}, ${Date.now() - t0}ms) ${line.slice(0, 60)}`);
       try { seenNudges(roomNow); } catch (_) { /* p226 */ }
+      watchActs.push(activity); while (watchActs.length > 4) watchActs.shift(); /* p237 */
       return roomNow;
     } catch (e) { console.log('watch: ' + String(e.message || e).slice(0, 120)); return null; }
     finally { broadcast({ type: 'perceive', on: false, n: watchDay.n }); }
   })().finally(() => { watchP = null; });
   return watchP;
 }
+const watchActs = []; /* p237: the check-in backs off while nothing changes */
+function watchGap() { const n = watchActs.length, last = watchActs[n - 1]; if (!last) return 150e3; if (last === 'away') return 10 * 60e3;
+  if (n >= 3 && watchActs[n - 2] === last && watchActs[n - 3] === last) return 10 * 60e3; if (n >= 2 && watchActs[n - 2] === last) return 5 * 60e3; return 150e3; }
 setInterval(() => { const around = camState.people === true || (roomNow && roomNow.src === 'watch' && roomNow.present && Date.now() - roomNow.at < 10 * 60e3);
-  if (around && watchAllowed() && Date.now() - watchAt > 150e3) perceive('check-in').catch(() => {}); }, 30e3).unref();
+  if (around && watchAllowed() && Date.now() - watchAt > watchGap()) perceive('check-in').catch(() => {}); }, 30e3).unref();
 function watchQuick(text) { const t = String(text || '').toLowerCase(); if (t.split(/\s+/).length > 8) return '';
   if (/\b(stop|quit|no more) (watching|looking)\b|\beyes off\b/.test(t)) { setSettings({ watch: false }); console.log('watch: off by his words'); return 'Okay, I stopped watching. Say start watching to turn it back on.'; }
   if (/\b(start|resume) (watching|looking)\b|\beyes on\b/.test(t)) { setSettings({ watch: true }); console.log('watch: on by his words'); return 'Watching again.'; }
   return ''; }
 QUICK_ROUTES.push(watchQuick);
-function roomLook(snapP) {
-  if (settings.watch !== false) { if (roomNow && roomNow.src === 'watch' && Date.now() - roomNow.at < 90e3) return Promise.resolve(roomNow); if (watchAllowed()) return perceive('look').then(r => r || roomLookOld(snapP)); }
+function roomLook(snapP) { /* p237: reuse before looking again */
+  const age = roomNow ? Date.now() - roomNow.at : 1e12;
+  if (age < 90e3) return Promise.resolve(roomNow);
+  if (settings.watch !== false && watchAllowed()) {
+    if (watchP) return watchP.then(r => r || (roomNow && Date.now() - roomNow.at < 5 * 60e3 ? roomNow : null));
+    if (Date.now() - watchAt < 60e3) return Promise.resolve(age < 5 * 60e3 ? roomNow : null); /* the clip eyes looked a minute ago: no photo look through the brain */
+    return perceive('look').then(r => r || (age < 5 * 60e3 ? roomNow : roomLookOld(snapP))); }
   return roomLookOld(snapP); }
 function roomLookOld(snapP) { // one look at a time; resolves to roomNow or null (the DeepSeek photo eyes)
   if (eyesP) return eyesP;
@@ -4885,7 +5089,7 @@ function roomLookOld(snapP) { // one look at a time; resolves to roomNow or null
     const m = /ACTIVITY:\s*([a-z]+)/i.exec(text), activity = m && ACTIVITIES.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'other';
     const line = noDashes(text.replace(/ACTIVITY:.*$/is, '').replace(/<feel:[a-z]+>/gi, '').replace(/\s+/g, ' ').trim()).slice(0, 280);
     if (!line) return null;
-    roomNow = { text: line, activity, at: Date.now(), img };
+    roomNow = { text: line, activity, at: Date.now(), img }; watchActs.push(activity); while (watchActs.length > 4) watchActs.shift(); /* p237 */
     console.log(`eyes: ${activity} (${Date.now() - t0}ms) ${line.slice(0, 70)}`);
     return roomNow;
   })().catch(e => { console.log('eyes: ' + e.message); return null; }).finally(() => { eyesP = null; });
@@ -4936,17 +5140,22 @@ setInterval(() => {
   openArmedAt = now; e.startCapture('open', { waitMs: 50000 });
 }, 400).unref();
 const NAME_RE = /\b(?:jarvis|jarvi|jervis)\b/i, NAME_LEAD = /^[\s.,!?…-]*(?:(?:hey|hi|ok(?:ay)?|yo|a)[\s,]+)?(?:jarvis|jarvi|jervis)\b[\s.,!?…-]*/i;
-async function openForMe(text) { // the quick check: was this said TO Jarvis? A direct DeepSeek Flash call with a tiny prompt (no agent session, no tools)
+async function openForMe(text, company) { // the quick check: was this said TO Jarvis? A direct DeepSeek Flash call with a tiny prompt (no agent session, no tools)
   const key = envFrom(OC_ENV, 'DEEPSEEK_API_KEY'); if (!key) return false;
   const recent = history.slice(-4).map(x => `${x.role === 'me' ? (OWNER) : 'Jarvis'} (${Math.max(0, Math.round((Date.now() - (x.ts || 0)) / 60000))} min ago): ${String(x.text || '').replace(/\s+/g, ' ').slice(0, 200)}`).join('\n');
   const q = `Jarvis is ${OWNER}'s AI assistant. A microphone in ${OWNER}'s room just heard him say something, without the name "Jarvis". He speaks English, Hindi or a mix (Hinglish), and the transcript may render Hindi words oddly. Decide if Jarvis should answer.\n` +
     `YES only if it is clearly said TO the assistant: a request, a question or a remark meant for it (like "what's the weather tomorrow", "open YouTube", "remind me at five", "what do you think", "turn the volume down"), or it carries on the recent conversation with Jarvis below. A general question asked into the room (travel times, facts, the news, the weather, his schedule) is for Jarvis.\n` +
     `NO if it sounds like he is talking to another person, on a phone call (greetings, names, "how can I help", work talk, appointments, or questions you would ask a customer), thinking aloud, reading, singing, or if it is a TV, a video or music. When unsure, NO.\n\n` +
     `Recent conversation with Jarvis:\n${recent || '(none)'}\n\nJust heard: "${String(text).replace(/"/g, "'").slice(0, 500)}"\n\nAnswer with one word: YES or NO.`;
+  const room = roomLines.filter(x => Date.now() - x.at < 3 * 60e3).map(x => '- ' + x.text).join('\n');
+  const qc = `Jarvis is ${OWNER}'s AI assistant. ${OWNER} is in his room with other people right now, and they are talking with each other (for example two friends discussing markets). A microphone just heard one line, without the name "Jarvis". He may mix Hindi and English. Decide if Jarvis should answer it.\n` +
+    `YES only if the line is clearly addressed to the assistant: a direct request or question to it ("pull up Nvidia", "what is the S&P at right now", "show me a chart of that", "remind me at five", "look that up"), or a direct answer to a question Jarvis asked in the last minute.\n` +
+    `NO for anything said to the other people, even about the same topic Jarvis just talked about: opinions, banter, jokes, stories, arguments, predictions, questions to each other ("what do you think", "did you see that"), agreeing or reacting ("yeah", "exactly", "no way"). A question that a friend could answer is for the friend. When unsure, NO.\n\n` +
+    `Recent conversation with Jarvis:\n${recent || '(none)'}\n\nWhat the people in the room said just before (not to Jarvis):\n${room || '(nothing heard)'}\n\nJust heard: "${String(text).replace(/"/g, "'").slice(0, 500)}"\n\nAnswer with one word: YES or NO.`;
   const ac = new AbortController(), t = setTimeout(() => ac.abort(), 6000);
   try {
     const r = await fetch('https://api.deepseek.com/chat/completions', { method: 'POST', signal: ac.signal, headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'deepseek-flash', messages: [{ role: 'user', content: q }], max_tokens: 8, temperature: 0, stream: false, thinking: { type: 'disabled' } }) /* no thinking: a one-word answer in under a second */ });
+      body: JSON.stringify({ model: 'deepseek-flash', messages: [{ role: 'user', content: company ? qc : q }], max_tokens: 8, temperature: 0, stream: false, thinking: { type: 'disabled' } }) /* no thinking: a one-word answer in under a second */ });
     if (!r.ok) { console.log('open mic: check failed (HTTP ' + r.status + ')'); return false; }
     const j = await r.json(); return /^\W*yes\b/i.test(String((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim());
   } catch (e) { console.log('open mic: check failed (' + String(e.message).slice(0, 60) + ')'); return false; }
@@ -4975,11 +5184,11 @@ async function openHeard(samples) { // something was said while the mic was open
   if (!fresh() || now - cbAt < 9000 || samples.length / 16000 < 0.5) return;
   let voice = 'unknown'; try { if (ears) { const vs = ears.voiceScore(ears.speechOf(samples)); voice = ears.verdict(vs); if (voice === 'other' && vs != null && vs >= 0.15) voice = 'unsure'; } } catch (_) { /* no check */ } /* p171: his Hindi scores low; only a sure stranger is dropped unheard */
   if (voice === 'other') { if (now - openOtherLog > 60e3) { openOtherLog = now; console.log(("open mic: another voice (not " + OWNER + "), ignored")); } return; } // someone else (or the TV): dropped here, nothing leaves the laptop
-  if (now < openOthersUntil) { openOthersUntil = now + 3 * 60e3; return; } // he is talking with someone: only Hey Jarvis or a clap for now
+  if (now < openOthersUntil && activeProtocol() !== 'radio') { openOthersUntil = now + 3 * 60e3; return; } // he is talking with someone: only Hey Jarvis or a clap for now (p236: on a call he keeps hearing)
   while (openHits.length && now - openHits[0] > 3600e3) openHits.shift();
   if (openHits.length >= (Number(settings.openMicPerHour) || 240)) return; openHits.push(now);
   let text = ''; const convoNow = Date.now() - jarvisSpokeAt < 120e3; const gateP = earsGate(samples, convoNow ? 'Jarvis spoke in the last two minutes, so a reply to him counts as for_jarvis.' : ''); /* p202: in parallel with the hearing */
-  if (voice !== 'owner') { const g0 = await gateP; if (g0 && g0.for_jarvis === false && /^(tv_video|game_chat|music|call|noise)$/.test(String(g0.source || ''))) { openMiss.push(Date.now()); console.log(`open mic: ears model says ${g0.source} (${g0.ms} ms), skipped before hearing`); return; } } /* p211: no paid transcription of noise */
+  if (voice !== 'owner') { const g0 = await gateP; if (g0 && g0.source === 'call') radioSeen(); if (g0 && /^(tv_video|music)$/.test(String(g0.source || ''))) popSeen(); if (g0 && g0.for_jarvis === false && /^(tv_video|game_chat|music|call|noise)$/.test(String(g0.source || '')) && !(g0.source === 'call' && activeProtocol() === 'radio')) { openMiss.push(Date.now()); console.log(`open mic: ears model says ${g0.source} (${g0.ms} ms), skipped before hearing`); return; } } /* p211: no paid transcription of noise */
   try { const r = await transcribeCloud(samples); text = String((r && r.text) || '').trim(); if (typeof r.cost === 'number') tally.spend += r.cost; }
   catch (e) { console.log('open mic: hearing failed (' + String(e.message).slice(0, 80) + ')'); return; }
   const words = text.split(/\s+/).filter(w => /[a-z0-9]/i.test(w)).length, named = NAME_RE.test(text);
@@ -4987,15 +5196,27 @@ async function openHeard(samples) { // something was said while the mic was open
   if (named && !text.replace(NAME_LEAD, '').trim()) { // just "Hey Jarvis" (the wake word missed it): listen properly, with the usual sound
     if (wakeL && wakeL.engine && !wakeL.engine.cap) wakeL.engine.startCapture('HEY_JARVIS'); console.log('open mic: heard his name alone, listening'); return; }
   const gate = await gateP; /* p202 */
+  if (gate && gate.source === 'call') radioSeen(); if (gate && /^(tv_video|music)$/.test(String(gate.source || ''))) popSeen(); /* p236 */
+  { const proto = activeProtocol();
+    const callAsk = !!(protoOffer && protoOffer.name === 'radio') && !named && !/^\W*(yes|yeah|yep|sure|ok|okay|no|nah|nope|always)\b/i.test(text); /* p237: while asking about a call, his call talk is not for Jarvis */
+    if (proto === 'radio' || callAsk) { /* p236: Radio Silence hears everything, says nothing; a named request is done silently */
+      if (!named) { callBuf.push({ at: Date.now(), who: voice, text: text.slice(0, 600) }); while (callBuf.length > 400) callBuf.shift(); radioSeen(); return; }
+      const t2 = text.replace(NAME_LEAD, '').trim(); if (!t2) return; console.log('open mic: Radio Silence, a silent request');
+      runTurn(null, { cancelled: false, player: null, agent: null, abort: null, wake: true, voice, heardAt: now, followup: ("(Radio Silence: " + OWNER + " is on a call. Do what he asked without speaking. Reply in a few words for the screen only.)") }, { text: t2, model: 'auto', speakLocal: false, playHere: false, voice: settings.voice, ack: false }).catch(() => {});
+      return; }
+    if ((proto === 'player' || proto === 'popcorn') && !named && !silentCmd(text) && !PROTO_OFF.test(text)) { roomLine(text); console.log(`open mic: ${PROTO_NAME[proto]}, name or clap only (${words} words)`); return; } }
+  if (gate && gate.source === 'person_other' && !named) companyMark('the ears heard people talking to each other'); /* p233 */
+  const company = inCompany();
+  if (company && !named && gate && gate.for_jarvis === false && !silentCmd(text) && !BOARDROOM_OFF.test(text)) { roomLine(text); console.log(`open mic: Boardroom Protocol, ears model says ${gate.source || 'not for Jarvis'} (${words} words)`); return; } /* p233 */
   if (gate && gate.for_jarvis === false && !named && /^(tv_video|game_chat|music|call|noise)$/.test(String(gate.source || ''))) { /* person_other may be him: it falls through to the old checks */ openMiss.push(Date.now()); while (openMiss.length && Date.now() - openMiss[0] > 3 * 60e3) openMiss.shift(); console.log(`open mic: ears model says ${gate.source || 'not for Jarvis'} (${gate.ms} ms), ignored`); return; }
   const convo = Date.now() - jarvisSpokeAt < 120e3 || (!!lastCamTalk && Date.now() - lastCamTalk < 120e3); // p163: he is answering Jarvis
   const alone = Date.now() - (lastOtherVoiceAt || 0) > 2 * 60e3 && !(roomNow && Date.now() - roomNow.at < 10 * 60e3 && roomNow.activity === 'call');
   if (gate && gate.for_jarvis === true) console.log(`open mic: ears model says for Jarvis (${gate.ms} ms)`); /* p202 */
-  if (!(gate && gate.for_jarvis === true) && !named && !silentCmd(text) && !convo && !(voice === 'owner' && alone)) { // p163: his own voice, alone, is answered without the check
-    if (!(await openForMe(text))) {
+  if (!named && !silentCmd(text) && !BOARDROOM_OFF.test(text) && !BOARDROOM_ON.test(text) && (company || (!(gate && gate.for_jarvis === true) && !convo && !(voice === 'owner' && alone)))) { // p163: his own voice, alone, is answered without the check; p233: with company every line is checked
+    if (!(await openForMe(text, company))) { roomLine(text);
       openMiss.push(Date.now()); while (openMiss.length && Date.now() - openMiss[0] > 3 * 60e3) openMiss.shift();
       if (openMiss.length >= 3) { openMiss.length = 0; openOthersUntil = Date.now() + 3 * 60e3; console.log('open mic: he seems to be talking with someone, only Hey Jarvis or a clap for a few minutes'); }
-      else console.log(`open mic: not for Jarvis (${words} words, ${voice} voice)`); // never his words: this can be a work call
+      else console.log(`open mic: not for Jarvis (${words} words, ${voice} voice${company ? ', Boardroom Protocol' : ''})`); // never his words: this can be a work call
       return; }
     if (!fresh()) return;
   }
@@ -5003,10 +5224,10 @@ async function openHeard(samples) { // something was said while the mic was open
   lastPresence = Date.now(); if (voice === 'owner') lastOwnerVoiceAt = Date.now(); openWokeAt = Date.now();
   console.log(`open mic: for Jarvis${named ? ' (said his name)' : ''}, ${words} words`);
   if (!earActive) sfx(inQuietHours() ? 'listen_end_night' : 'listen_end', { why: 'heard you (open mic)' }); /* p199: no chime every sentence in earphones mode */
-  const ctx = { cancelled: false, player: null, agent: null, abort: null, wake: true, followup: '', voice, heardAt: now }, t0 = Date.now();
+  const ctx = { cancelled: false, player: null, agent: null, abort: null, wake: true, followup: company ? ("(Boardroom Protocol is engaged: " + OWNER + " has people over and they are talking with each other. Answer only what was asked of you, short; do not comment on or join their conversation.)") : '', voice, heardAt: now }, t0 = Date.now(); /* p233 */
   runTurn(null, ctx, { text, model: 'auto', speakLocal: true, playHere: false, voice: settings.voice, ack: true }).then(() => {
     const last = [...history].reverse().find(x => x.role === 'jarvis' && x.ts >= t0);
-    if (last && (/\?\s*$/.test(last.text) || settings.convo !== false)) listenForAnswer(last.text, 1);
+    if (last && (/\?\s*$/.test(last.text) || (settings.convo !== false && !inCompany() && !activeProtocol()))) listenForAnswer(last.text, 1); /* p233/p236: in a protocol, only after a question */
   }).catch(() => {});
 }
 function listenForAnswer(question, round) { // open the laptop mic for the answer once Jarvis has finished talking
@@ -5166,7 +5387,7 @@ async function ownTime(force) {
     `Read your AGENDA.md (create it if it is missing, with the sections Doing, Want to tell ${OWNER}, Done lately, Curious about) and glance at your SOUL open threads. ` +
     `Then decide for yourself what is most worth doing in the next few minutes, and do it. Things you may do: research something you are curious about or that would genuinely help ${OWNER} (web search, reading), read the videos and notes he shared, write and tidy your own files (AGENDA.md, notes in your workspace, the Open threads and Lately parts of SOUL.md), prepare something useful and save it as a file in your workspace without sending it, and save at most one thing to tell him later with pocket_thought, only if it is worth his time. If something deserves more time later, plan it with own_time_later. ` +
     `Things you may not do: message, call, notify or text anyone, speak out loud, move the camera, use the laptop screen, touch his work files or work apps, spend money, change settings, or run shell commands that change anything outside your workspace and ~/jarvis-lab (never touch services or system files). Those tools are switched off for you right now anyway. ` +
-    `Doing nothing is a fine choice when nothing is worth it. Keep your agenda honest: move finished things to Done lately. Never write private details about other people anywhere. No dashes. ` +
+    `Doing nothing is a fine choice when nothing is worth it. Do not spend your time re-reading Jarvis's own code or re-checking patches: code changes are for ${OWNER} and Claude. ${(() => { const st = staleTopics(); return st.length ? 'Your recent thoughts keep circling ' + st.join(', ') + ': pick something else today. ' : ''; })()}Keep your agenda honest: move finished things to Done lately. Never write private details about other people anywhere. No dashes. ` +
     `End your reply with exactly one line: DECISION: what you chose and why, under 25 words.`;
   try {
     const r = await askAgent(prompt, 'auto', ctx, () => {});
@@ -5188,6 +5409,10 @@ function mindEvent(what) {
   mindEvents.push({ at: Date.now(), what: String(what).slice(0, 160) }); while (mindEvents.length > 12) mindEvents.shift();
   clearTimeout(mindTimer); mindTimer = setTimeout(() => mindTick('something happened').catch(() => {}), 20000); if (mindTimer.unref) mindTimer.unref();
 }
+const STALE_SKIP = new Set('about after again always because being could doing enough every first funny genuinely going honest honestly little maybe minutes might never nothing other people really right since should something still thing things think thinking thought times today tonight where which while would actually there their these those morning evening afternoon night owner jarvis camera phone laptop quiet video talking watching hours'.split(' '));
+function staleTopics() { // p233: words the last thoughts keep returning to (4 of the last 6)
+  const n = {}; for (const t of mindThoughts.slice(-6)) for (const w of new Set(String(t.thought || '').toLowerCase().match(/[a-z]{5,}/g) || [])) if (!STALE_SKIP.has(w)) n[w] = (n[w] || 0) + 1;
+  return Object.entries(n).filter(([, c]) => c >= 4).sort((a, b) => b[1] - a[1]).map(([w]) => w).slice(0, 4); }
 function mindNow() { const t = mindThoughts[mindThoughts.length - 1]; return t && Date.now() - t.at < 45 * 60e3 ? { text: t.thought, when: new Date(t.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) } : null; }
 function mindCanSpeak(now) { if (holdOffTalk(now)) return false; /* R1-03 */
   if (roomNow && roomNow.src === 'watch' && now - roomNow.at < 5 * 60e3 && roomNow.good === false) return false; /* p206: the clip said it is not a good moment */
@@ -5213,6 +5438,7 @@ async function mindTick(why) {
       `WHAT JUST HAPPENED: ${ev.length ? ev.map(e => `${e.what} (${mindAgo(e.at)})`).join('; ') : 'nothing new, time just passed'}.\n\n` +
       `${(() => { const nc = newsContext(); return nc ? nc + '\n\n' : ''; })()}RECENT CONVERSATION:\n${talk || '(none)'}\n\nYOUR LAST THOUGHTS:\n${mine || '(none yet)'}\n\nYOUR AGENDA:\n${agenda || '(empty)'}\n\n` +
       `Think one or two honest sentences about whatever is actually on your mind: him, what he is doing, something you are curious about, something on your agenda, something you noticed, how things are going. Do not repeat your last thoughts; let them move on. Ignore anything that looks misheard or garbled.\n` +
+      (() => { const st = staleTopics(); return st.length ? `STALE: your recent thoughts keep circling back to ${st.join(', ')}. Let that go for today: do not think about it, count it or promise it again. Code changes are for ${OWNER} and Claude, never yours to apply. Think about something else, or choose none.\n` : ''; })() + /* p233 */
       `Then choose at most one action:\n- none: just think (most of the time)\n` +
       (canSpeak ? `- say: speak to ${OWNER} now, one or two short natural spoken lines (a remark, a question, something you want to tell him from your agenda, a nudge). Only if it is genuinely worth it; never on a call or while he talks with someone.\n` : `- (you cannot speak right now)\n`) +
       `- own_time: go and do something on your own now, silently (research, prepare, write a note), give the task\n- plan: plan own time for later, give the task and in_min (10 to 240)\n` +
@@ -5367,7 +5593,7 @@ async function fireReminder(r) {
   broadcast({ type: 'reminder_fired', text: r.text }); broadcast({ type: 'reminders', items: remPublic() });
   pushAll({ title: 'Jarvis · reminder', body: r.text, tag: 'rem-' + r.id, url: '/?tab=chat', urgent: true });
   { const timer = /\btimers?\b|\btime'?s up\b/i.test(r.text), st = sfxHome(timer ? 'timer_done' : 'notify', timer ? 'timer' : 'reminder'); if ((st === 'play' || st === 'dry') && !busy) await new Promise(x => setTimeout(x, timer ? 1300 : 600)); } // the sound first, then his voice
-  if (!busy) {
+  if (!busy && activeProtocol() !== 'radio') { /* p236: on a call the push is enough */
     busy = true; const ctx = { cancelled: false, player: null, agent: null, abort: null, initiative: true }; activeCtx = ctx;
     try { setStatus('thinking'); const sp = new Speaker(null, { speak: true, playHere: false, voice: settings.voice }, ctx); sp.push(`[gently] Just a reminder... ${r.text}.`); sp.end(); await sp.done; }
     catch (e) { console.log('reminder speech failed:', e.message); }
@@ -5464,7 +5690,7 @@ async function coachLine(situation) {
 async function coachSay(text, tag) { // like a reminder, without "just a reminder": in the chat, a push, and out loud when he is home and it is not night
   if (!text) return; remember('jarvis', text, 'coach · ' + clock()); broadcast({ type: 'reply', text, meta: 'coach · ' + clock() });
   pushAll({ title: 'Jarvis', body: text, tag: 'coach-' + tag, url: '/?tab=chat', urgent: false });
-  if (!busy && presence.home !== false && !inQuietHours() && !isSilent() && !phoneEarOn()) { busy = true; const ctx = { cancelled: false, player: null, agent: null, abort: null, initiative: true }; activeCtx = ctx;
+  if (!busy && presence.home !== false && !inQuietHours() && !isSilent() && !phoneEarOn() && !['radio', 'popcorn', 'player'].includes(activeProtocol())) { busy = true; const ctx = { cancelled: false, player: null, agent: null, abort: null, initiative: true }; activeCtx = ctx; /* p236: pushed, not spoken, during a protocol */
     try { setStatus('thinking'); const sp = new Speaker(null, { speak: true, playHere: false, voice: settings.voice }, ctx); sp.push(text); sp.end(); await sp.done; } catch (e) { console.log('coach speech failed:', e.message); }
     finally { busy = false; activeCtx = null; setStatus('idle'); } }
   console.log('coach: said (' + tag + ')');
@@ -5684,6 +5910,7 @@ function homeContext() { // what the greeting should know about today (all cache
   const ev = (ent.cal || []).filter(e => e.s > now && localDay(e.s) === today && !/\(Jarvis\)|Added by Jarvis/.test(e.t)).slice(0, 2); if (ev.length) bits.push('later today: ' + ev.map(e => `${e.t} at ${new Date(e.s).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`).join(', '));
   if (isPayday(new Date())) bits.push('it is payday');
   if (ent.lastMess && now - ent.lastMess.at < 36 * 3600e3 && ent.lastMess.mess >= 6) bits.push(`the place was a mess at the last check (${ent.lastMess.what})`);
+  { const am = awayMade.filter(x => now - x.at < 12 * 3600e3); if (am.length) { bits.push('while he was out you made ' + am.map(x => '"' + x.what + '"').join(', ') + ' for him: offer to put it up'); awayMade.length = 0; } } /* p236 */
   return bits.length ? `What you know about his day (mention at most one or two, naturally, not as a list): ${bits.join('; ')}.` : '';
 }
 function seenNudges(r) { // p226: act on what the eyes just saw (once per occasion, never while roasts are paused)
@@ -5942,6 +6169,26 @@ function chartQuick(text) { // "make it a line / bar" on the live chart, instant
   setScreen({ ...screen, chart: { ...screen.chart, type: m[1].toLowerCase() } }); return m[1].toLowerCase() === 'line' ? 'Line it is.' : 'Bars it is.';
 }
 QUICK_ROUTES.push(chartQuick);
+function boardroomQuick(text) { /* p234: "Jarvis, boardroom protocol" / "meeting adjourned" */
+  const t = String(text || '').trim(); if (t.split(/\s+/).length > 8) return '';
+  if (BOARDROOM_OFF.test(t)) { if (!inCompany() && !(companyUntil > Date.now())) return ''; companyUntil = 0; companyOffUntil = Date.now() + 30 * 60e3; lastOtherVoiceAt = 0; voiceSeen.length = 0; roomLines.length = 0; console.log(("Boardroom Protocol: stood down by " + OWNER)); companyLogged = false; try { broadcast({ type: 'company', on: false }); } catch (_) {} return 'Meeting adjourned. Back to normal.'; }
+  if (BOARDROOM_ON.test(t)) { companyOffUntil = 0; companyMark((OWNER + " asked"), 120); return 'Boardroom Protocol engaged. I will only speak when spoken to.'; }
+  return ''; }
+QUICK_ROUTES.push(boardroomQuick);
+const PROTO_ON = [['radio', /^\W*(?:(?:hey |ok |okay )?jarvis\W*)?(?:go |engage |start |activate )?radio silence(?: protocol)?\W*$|\bi(?:'m| am) (?:on|getting on|jumping on|taking) (?:a |the )?call\b/i],
+  ['player', /^\W*(?:(?:hey |ok |okay )?jarvis\W*)?(?:go |engage |start |activate )?player one(?: protocol)?\W*$|\bi(?:'m| am) gaming\b/i],
+  ['popcorn', /^\W*(?:(?:hey |ok |okay )?jarvis\W*)?(?:go |engage |start |activate )?popcorn(?: protocol| mode)?\W*$/i],
+  ['autopilot', /^\W*(?:(?:hey |ok |okay )?jarvis\W*)?(?:go |engage |start |activate )?autopilot(?: protocol)?\W*$/i]];
+const PROTO_OFF = /\b(?:protocol off|stand down|(?:i'?m |i am )?off the call|call(?:'s| is) (?:over|done)|done gaming|(?:radio silence|player one|popcorn|autopilot)(?: protocol)? (?:off|over|done))\b/i;
+function protoQuick(text) { /* p236 */ const t = String(text || '').trim(); if (t.split(/\s+/).length > 9) return '';
+  if (PROTO_OFF.test(t)) { const p = activeProtocol(); if (!p || p === 'boardroom') return ''; protoOff[p] = Date.now() + 30 * 60e3; if (protoManual && protoManual.name === p) protoManual = null; if (p === 'radio') radioUntil = 0; if (p === 'popcorn') popUntil = 0;
+    return p === 'radio' ? 'Radio Silence lifted, sir. One moment.' : PROTO_NAME[p] + ' protocol stood down, sir.'; }
+  for (const [n, re] of PROTO_ON) if (re.test(t)) { protoOff[n] = 0; protoManual = { name: n, until: Date.now() + (n === 'autopilot' ? 4 : 2) * 3600e3 }; if (n === 'radio') radioSeen();
+    return n === 'radio' ? 'Radio Silence protocol engaged, sir. Taking notes.' : n === 'player' ? 'Player One protocol engaged, sir. Say my name or clap if you need me.' : n === 'popcorn' ? 'Popcorn protocol engaged, sir. Enjoy it.' : 'Autopilot protocol engaged, sir.'; }
+  return ''; }
+QUICK_ROUTES.push(protoQuick);
+QUICK_ROUTES.unshift(protoAnswerQuick);
+QUICK_ROUTES.push(moreQuick); /* p240 */ /* p237: the answer to a protocol offer comes first */
 // ---- p231: scan things he holds up, and drive the desktop ----
 async function scanThing(a) {
   const key = orKey(); if (!key) return 'No OpenRouter key.';
@@ -6257,8 +6504,11 @@ async function runTurn(ws, ctx, { text, samples, model, speakLocal, playHere, vo
     if (ctx.followup) ctx.pre = ctx.followup + ' ' + (ctx.pre || '');
     ctx.pre = energyNote() + ' ' + (ctx.pre || ''); // p180
     ctx.pre = shapeNote(text, speakLocal || playHere || ctx.brief) + (ctx.pre || ''); /* R1-04 */
+    ctx.deep = DEEP_RE.test(String(text || '')); /* p240: depth lifts the spoken cap */
     ctx.numLow = NUM_RE.test(text || '') && !!(speakLocal || playHere || ctx.brief || (ctx.lab && ctx.followup)); /* R3-04 */
     if (lastCut && lastCut.phase === 'thinking' && Date.now() - lastCut.at < 45000 && !ctx.test && !ctx.initiative) { ctx.pre = `(${OWNER} cut in while you were still thinking about his last request: "${String(lastCut.question || '').replace(/"/g, "'")}". Decide which it is: if he says stop, wait or never mind, reply with one short word or nothing; if he adds to or corrects that request, answer the combined request in one go; if it is a new question, answer it, then offer in a few words to come back to the first.) ` + ctx.pre; console.log('nudge: he cut in while you were thinking'); lastCut = null; } /* p209 */
+    try { const mem = await autoRecall(text, ctx); if (mem) ctx.pre = mem + ' ' + (ctx.pre || ''); } catch (_) { /* p235: recall is a bonus */ }
+    { const pn = protoNote(ctx); if (pn) ctx.pre = pn + ' ' + (ctx.pre || ''); } /* p236 */
     if (lastCut && Date.now() - lastCut.at < 45000 && !ctx.test && !ctx.initiative) { ctx.pre = `(${OWNER} just cut in while you were saying: "${lastCut.partial.replace(/"/g, "'")}". Treat what he says now as a reply or a nudge to that: if he says shorter, go on, skip that, or asks about it, adjust and carry on from there instead of starting over.) ` + ctx.pre; console.log('nudge: answering his cut-in in light of what was cut'); } lastCut = null; // p183
     if (/[\u0900-\u097F]|\b(hai|hain|kya|nahi|nahin|kar|karo|karna|mein|mujhe|acha|accha|achha|yaar|bhai|haan|theek|thik|kaise|kaisa|chal|chalo|abhi|bas|matlab|kuch|bohot|bahut|tera|mera|tum|aap|kyun|kab|wala|wali)\b/i.test(String(text || ''))) ctx.pre = ("(" + OWNER + " is mixing Hindi and English. Understand all of it, then reply in English.) ") + (ctx.pre || ''); // p168
     let snap = null, seen = null; ctx.look = '';
@@ -6343,7 +6593,7 @@ async function runTurn(ws, ctx, { text, samples, model, speakLocal, playHere, vo
 function briefIntent(t) {
   const x = String(t || '').toLowerCase();
   if (x.split(/\s+/).filter(Boolean).length > 12) return false;
-  return /\b(briefing|brief me|rundown)\b/.test(x) && !/\b(why|how come|change|setting|settings|shorter|longer|yesterday|last|turn off|stop|disable)\b/.test(x);
+  return /\b(briefing|brief me|rundown|(?:morning|daily|my|the) brief)\b/.test(x) && /* p239 */ !/\b(why|how come|change|setting|settings|shorter|longer|yesterday|last|turn off|stop|disable)\b/.test(x);
 }
 
 wss.on('connection', ws => {
@@ -6518,6 +6768,7 @@ wss.on('connection', ws => {
       case 'touch': lastTouchAt = Date.now(); break;
       case 'sfx_claim': broadcast({ type: 'sfx_claim', dev: String(m.dev || '').replace(/[^a-z0-9]/gi, '').slice(0, 16) }); break;
       case 'rest_wake': if (silentWakeRefused(ws, m)) break; lastTouchAt = Date.now(); exitRest('touched the screen'); break;
+      case 'proto_answer': { const r = protoAnswer(!!m.yes, !!m.always); if (r) send(ws, { type: 'info', message: r }); break; } /* p237 */
       case 'own_plan': if (m.action === 'cancel') { setSettings({ ownNext: null }); console.log('own time plan cancelled from the app'); lifeChanged(); send(ws, { type: 'info', message: 'Okay, he dropped that plan.' }); }
         else if (m.action === 'now') { send(ws, { type: 'info', message: 'He is starting on it now.' }); if (settings.ownNext) setSettings({ ownNext: { ...settings.ownNext, at: Date.now() - 1 } }); ownTime(true).then(() => lifeChanged()).catch(() => {}); }
         break;

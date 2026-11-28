@@ -18,6 +18,10 @@ This is one person's real daily setup, built over a few weeks with AI pair progr
 - **Coach (optional).** Books gym sessions around your calendar and roasts you (your chosen tone) when you skip.
 - **Texts and calls (optional).** Twilio texting and an ElevenLabs phone agent.
 - **Fast lane.** Common commands (volume, music route, timers, camera turns, "close it") skip the big model through a small decision model, in about 0.3 s.
+- **Protocols.** Jarvis reads the room and behaves accordingly: Radio Silence (you are on a call: he hears and keeps notes, never speaks, then offers one follow-up with what you committed to), Boardroom (friends over: he speaks only when spoken to), Player One (gaming), Popcorn (watching something), Autopilot (out with earphones). He notices the situation and asks first: "Sir, shall I activate the Player One protocol? Seems like you are deep into a game."
+- **Memory that comes back.** Every conversation is kept by day, and before each answer the few most relevant memories ride along automatically, ranked by meaning, exact words and recency.
+- **Market data in one call.** Stocks, ETFs and company financials (revenue, free cash flow, capex, holdings) in under a second, with the chart drawn in the same call.
+- **Short answers.** About two sentences out loud, then "Want more?". "Explain" or "go deep" lifts the limit.
 
 ## How it fits together
 

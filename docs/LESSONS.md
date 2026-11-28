@@ -242,3 +242,14 @@ Numbers are from this setup (one laptop, November 2026): rough guides, not bench
 - **Rest when nobody is there.** Rest mode is a dark, still screen at about 1% CPU; touch, a clap, a task or camera movement wakes it ([TROUBLESHOOTING.md](TROUBLESHOOTING.md#the-laptop-runs-hot)).
 - **Ask before cooling down.** At 78 C for 3 minutes with the owner around, Jarvis offers to rest, at most every 90 minutes.
 - **Schedule heavy one-off jobs.** The first memory reindex took 558 s at full CPU and peaked at 93 C: run such jobs while idle. Keep the laptop plugged in; a battery alert fires at 20%.
+
+## Day two: lessons from one more day of logs
+
+- **Fewer frames is not cheaper on an adaptive sync panel.** To save heat, the orb was changed to wake about 10 times a second instead of on every refresh. On a 144 Hz Adaptive Sync screen the panel followed the frame rate down and the whole desktop felt like a few hertz. Reverted. **Rule:** on a variable refresh panel, make each frame cheaper; never produce fewer frames.
+- **A fallback can become the main path.** Most camera looks over four days (598 of 837) were the expensive photo look through the brain, because it ran whenever the clip eyes were cooling down. Now a look under 90 s is reused, and a throttled look reuses one under 5 minutes. 70% of looks had repeated the previous label anyway; the check-in now backs off from 2.5 to 10 minutes while nothing changes.
+- **"Call" from one frame is mostly wrong.** Six of eight camera "call" labels were the owner talking to Jarvis at the camera. Call now means a phone at the ear or a video call, and is ignored right after a conversation with Jarvis. Protocols built on it ask before engaging.
+- **One voice is not company.** A single "other voice" (music) engaged the Boardroom Protocol. It now needs two in three minutes.
+- **Background thoughts can loop.** The mind spent 15 of 95 thoughts counting how many times it had promised to read a code patch it could never apply. Topics that 4 of the last 6 thoughts share are now named stale and set aside, and code work is declared not his.
+- **Hard limits beat polite prompts for length.** Spoken replies are capped in code at about 280 characters at a sentence end, with "Want more?" and the rest kept for the next "yes".
+- **Recall needs to be automatic.** Notes search ran once in four days. Recalling the top memories on every turn (about 0.2 s) answered a follow-up about yesterday's numbers with no tools at all.
+- **One purpose built tool beats a browsing agent.** A chart about grocers took 3 to 6 rounds of fetching pages, guessing URLs and finding the chart tool. One market_data call returns the same numbers in under 0.3 s and can draw the chart itself.

@@ -3454,6 +3454,19 @@ void main(){
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
       switch (m.type) {
+        case 'protocol': { let el = document.getElementById('protoTag'); if (!el) { el = document.createElement('div'); el.id = 'protoTag';
+          Object.assign(el.style, { position: 'fixed', top: '14px', left: '50%', transform: 'translateX(-50%)', padding: '5px 14px', borderRadius: '999px', font: '600 12px/1.2 system-ui, sans-serif', letterSpacing: '.1em', textTransform: 'uppercase', color: '#d6ecff', background: 'rgba(18,36,64,.6)', border: '1px solid rgba(140,200,255,.35)', zIndex: '60', pointerEvents: 'none', transition: 'opacity .5s', opacity: '0' });
+          document.body.appendChild(el); } if (m.name) el.textContent = m.name; el.style.opacity = m.name ? '1' : '0'; break; } /* p236 */
+        case 'proto_offer': { let el = document.getElementById('protoAsk'); /* p237 */
+          if (!m.name) { if (el) el.remove(); break; }
+          if (!el) { el = document.createElement('div'); el.id = 'protoAsk'; document.body.appendChild(el); }
+          Object.assign(el.style, { position: 'fixed', top: '46px', left: '50%', transform: 'translateX(-50%)', padding: '12px 16px', borderRadius: '16px', font: '500 15px/1.35 system-ui, sans-serif', color: '#e8f3ff', background: 'rgba(14,28,52,.88)', border: '1px solid rgba(140,200,255,.35)', zIndex: '61', maxWidth: '520px', textAlign: 'center', boxShadow: '0 8px 30px rgba(0,0,0,.35)' });
+          el.textContent = ''; const q = document.createElement('div'); q.textContent = m.text || ''; q.style.marginBottom = '10px'; el.appendChild(q);
+          const row = document.createElement('div'); Object.assign(row.style, { display: 'flex', gap: '8px', justifyContent: 'center' }); el.appendChild(row);
+          for (const [lab, yes, always] of [['Yes', true, false], ['Always', true, true], ['Not now', false, false]]) { const b = document.createElement('button'); b.type = 'button'; b.textContent = lab;
+            Object.assign(b.style, { font: '600 13px system-ui, sans-serif', padding: '7px 14px', borderRadius: '999px', border: '1px solid rgba(140,200,255,.4)', background: yes ? 'rgba(90,170,255,.25)' : 'transparent', color: '#e8f3ff', cursor: 'pointer' });
+            b.addEventListener('click', () => { wsSend({ type: 'proto_answer', name: m.name, yes, always }); el.remove(); }); row.appendChild(b); }
+          break; }
         case 'openmic': openMic = !!m.on && KIOSK; document.body.dataset.open = openMic ? '1' : ''; if (state === 'idle') $('#orbHint').textContent = openMic ? 'Listening · just talk' : (HINT.idle || ''); break; // ui13: awake = listening
         case 'status': setState(m.state); if (m.state !== 'speaking') env = null; break;
         case 'life': if (m.feel) { window.__feelRGB = m.feel.rgb; window.__feelName = m.feel.name; } renderLife(m); break;

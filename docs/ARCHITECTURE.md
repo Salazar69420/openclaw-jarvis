@@ -45,12 +45,27 @@ flowchart TB
    - the **fast lane**: a decision model picks one of about 15 common intents (volume, music route, timer, camera turn, time, dashboard...) and only acts above 0.8 confidence;
    - quick briefings (weather, morning) with data fetched in parallel;
    - everything else goes to the **brain**.
-4. **Think.** Jarvis calls OpenClaw's OpenAI compatible `/v1/chat/completions` endpoint, streaming, with its laptop tools attached as client tools. The thinking level is picked per turn (off for small talk, high for real questions, max for "think hard").
-5. **Act.** Tool calls come back in the stream; Jarvis runs them (show something, move the camera, set a reminder) and returns the results to the model.
-6. **Speak.** Sentences are spoken as they arrive, so the first words play before the reply is finished. Captions show on the HUD. You can clap to cut it off.
-7. **Remember.** OpenClaw writes the conversation to its session; the agent writes notes to `memory/YYYY-MM-DD.md`; the nightly reflection folds them into `USER.md` and `MEMORY.md`.
+4. **Remember.** The message is embedded and the three most relevant memories (past conversations, day stories, notes, people, promises) above a threshold are added to it, in about 0.2 s. Today's conversation is skipped because it is already in view.
+5. **Think.** Jarvis calls OpenClaw's OpenAI compatible `/v1/chat/completions` endpoint, streaming, with its laptop tools attached as client tools. The thinking level is picked per turn (off for small talk, high for real questions, max for "think hard").
+6. **Act.** Tool calls come back in the stream; Jarvis runs them (show something, move the camera, set a reminder) and returns the results to the model.
+7. **Speak.** Sentences are spoken as they arrive, so the first words play before the reply is finished. Captions show on the HUD. You can clap to cut it off.
+8. **Save.** OpenClaw writes the conversation to its session; the agent writes notes to `memory/YYYY-MM-DD.md`; the nightly reflection folds them into `USER.md` and `MEMORY.md`.
 
 Phone turns are the same, minus the mic: the app sends text or audio over a WebSocket and gets text and audio back.
+
+## Protocols
+
+A small layer on top of everything else decides how Jarvis should behave right now. Strictest wins when several apply.
+
+| Protocol | Engages when | Behaviour |
+|---|---|---|
+| Radio Silence | the camera sees a phone at your ear, the ears hear a call, or "radio silence" | Hears and keeps call notes in memory, never speaks, no sounds, reminders only to the phone; "Jarvis, note that" is done silently. Afterwards: your commitments become promises and one follow-up line. Call notes are wiped. |
+| Boardroom | two other voices in 3 minutes, the ears hear people talking to each other, or the camera sees others | Every line is checked against what people were just saying to each other; only lines clearly for Jarvis get an answer; a guest cannot cut him off. |
+| Player One | the camera sees gaming | Name or clap only, one line answers. |
+| Popcorn | a video plays or the ears hear TV or music | Name or clap only, nothing unprompted. |
+| Autopilot | phone earphones mode | Short spoken answers; anything visual is offered at home. |
+
+Radio Silence, Player One and Popcorn ask first (HUD card, chat and push for a call; one spoken line for a game or a film). "Yes, always" makes one automatic. The HUD shows the active protocol at the top.
 
 ## The two ways tools reach the brain
 
