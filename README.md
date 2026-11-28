@@ -70,6 +70,7 @@ The full walkthrough, from installing Kali to talking to Jarvis, is [docs/SETUP.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, ports, the turn pipeline, files and background jobs |
 | [docs/CONFIG.md](docs/CONFIG.md) | Every setting in `.env` and the workspace files that shape Jarvis |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Things that broke for real and how they were fixed |
+| [docs/LESSONS.md](docs/LESSONS.md) | Real use cases, and everything two weeks of building and living with it taught |
 
 ## Repo layout
 
